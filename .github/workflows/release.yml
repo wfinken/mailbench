@@ -1,0 +1,135 @@
+name: Release
+# A version tag publishes the CLI to GitHub Releases, then to Homebrew (wfinken/homebrew-tap).
+# Pull requests that touch the packaging build the same archives but publish nothing.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/version.sh
+      - scripts/package-cli.sh
+      - scripts/homebrew-formula.sh
+      - crates/*/Cargo.toml
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # Stops before anything is published if the release could not finish.
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - if: github.event_name == 'push'
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          version=$(scripts/version.sh)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          if [ -z "$TAP_KEY" ]; then
+            echo "::error::The HOMEBREW_TAP_DEPLOY_KEY secret is missing"
+            exit 1
+          fi
+  build:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the binaries also run on newer systems.
+          - os: ubuntu-22.04
+            targets: x86_64-unknown-linux-gnu
+          - os: ubuntu-22.04-arm
+            targets: aarch64-unknown-linux-gnu
+          # One Mac job builds both; the Intel tests run through Rosetta.
+          - os: macos-26
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          for target in $TARGETS; do
+            rustup target add "$target"
+            scripts/package-cli.sh "$target"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: dist/release/*.tar.gz
+  # Installs from the built archives before anything is published.
+  formula:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist/release
+          merge-multiple: true
+      - name: Install and test with Homebrew
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap-new --no-git local/test
+          scripts/homebrew-formula.sh dist/release "file://$PWD/dist/release" \
+            > "$(brew --repository local/test)/Formula/mailtoolkit.rb"
+          # Newer Homebrew versions ask for this; older ones don't have the command.
+          if brew trust --help > /dev/null 2>&1; then brew trust --tap local/test; fi
+          brew install local/test/mailtoolkit
+          brew test local/test/mailtoolkit
+      - run: |
+          mkdir -p dist/formula
+          scripts/homebrew-formula.sh dist/release | tee dist/formula/mailtoolkit.rb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formula
+          path: dist/formula/mailtoolkit.rb
+  publish:
+    if: github.event_name == 'push'
+    needs: formula
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "MailToolkit $GITHUB_REF_NAME"
+  homebrew:
+    needs: publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: wfinken/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+      - uses: actions/download-artifact@v4
+        with:
+          name: formula
+          path: tap/Formula
+      - name: Update the tap
+        working-directory: tap
+        run: |
+          if ! grep -q 'wfinken/mailtoolkit' README.md; then
+            echo '| [mailtoolkit](https://github.com/wfinken/mailtoolkit) | Email diagnostics for DNS, SPF, DKIM, DMARC, SMTP and TLS. |' >> README.md
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/mailtoolkit.rb README.md
+          git diff --cached --quiet && exit 0
+          git commit -m "Update mailtoolkit to $GITHUB_REF_NAME"
+          git push
