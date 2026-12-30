@@ -1,0 +1,16 @@
+Received: from edge.example.org (edge.example.org [203.0.113.9]) by mx.company.test with ESMTP id 3; Tue, 1 Dec 2026 10:12:00 +0000
+Received: from app (app [10.0.0.5]) by edge.example.org with ESMTPS id 1; Tue, 1 Dec 2026 10:00:00 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=mailer.example; s=s1; h=From:To:Subject; bh=emMa3k3PbaJPv4lqTeqRpF1aOYw/6tfzAvOv14M/6GQ=; b=AAAA
+From: "PayPal Support" <help@paypa1-billing.example>
+To: Ann <ann@company.test>
+Reply-To: collect@other.example
+Subject: [EXTERNAL] Your account
+Date: Tue, 1 Dec 2026 10:00:00 +0000
+Message-ID: <1@mailer.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<p>Hello Ann</p>
+<a href="http://192.0.2.8/login">https://www.paypal.com/signin</a>
+___
+Sent through the staff mailing list

@@ -17,9 +17,9 @@ extension Color {
 extension Tool {
     var tint: Color {
         switch self {
-        case .domain, .message: return .badgeBlue
-        case .smtp, .tls, .send: return .badgeTeal
-        case .spf, .dkim, .dmarc: return .badgePurple
+        case .domain, .policies, .reputation, .reports, .message, .compare, .bounce, .scrub: return .badgeBlue
+        case .smtp, .tls, .send, .listen, .probe: return .badgeTeal
+        case .spf, .dkim, .dmarc, .records: return .badgePurple
         case .dns, .mx, .ptr: return .badgeOrange
         case .history, .profiles: return .badgeGray
         }
@@ -29,9 +29,9 @@ extension Tool {
 extension Finding {
     var tint: Color {
         switch test.split(separator: ".").first {
-        case "spf", "dkim", "dmarc": return .badgePurple
+        case "spf", "dkim", "dmarc", "arc", "records": return .badgePurple
         case "mx", "ptr", "dns": return .badgeOrange
-        case "smtp", "swaks": return .badgeTeal
+        case "smtp", "swaks", "listen", "probe": return .badgeTeal
         default: return .badgeBlue
         }
     }
@@ -40,8 +40,26 @@ extension Finding {
         case "mx": return Tool.mx.symbol
         case "ptr": return Tool.ptr.symbol
         case "dns": return Tool.dns.symbol
-        case "spf", "spf.dns": return Tool.spf.symbol
-        case "dkim.dns", "dkim.verify": return Tool.dkim.symbol
+        case "blocklists": return Tool.reputation.symbol
+        case "network", "tls-rpt", "mta-sts": return Tool.policies.symbol
+        case "registration": return "calendar"
+        case "dane": return Tool.tls.symbol
+        case "bimi": return "photo"
+        case "mail-apps": return "gearshape.2"
+        case "message.path": return "point.topleft.down.to.point.bottomright.curvepath"
+        case "message.safety": return "exclamationmark.shield"
+        case "message.bulk": return "megaphone"
+        case "message.scrub": return Tool.scrub.symbol
+        case "message.protection": return "lock.doc"
+        case "arc": return "link"
+        case "bounce": return Tool.bounce.symbol
+        case "records": return Tool.records.symbol
+        case let name where name.hasPrefix("compare"): return Tool.compare.symbol
+        case let name where name.hasPrefix("report."): return Tool.reports.symbol
+        case let name where name.hasPrefix("listen"): return Tool.listen.symbol
+        case let name where name.hasPrefix("probe"): return Tool.probe.symbol
+        case "spf", "spf.dns", "spf.tree": return Tool.spf.symbol
+        case "dkim.dns", "dkim.verify", "dkim.explain", "dkim.discover": return Tool.dkim.symbol
         case "dmarc.dns", "dmarc.evaluate": return Tool.dmarc.symbol
         case "smtp": return Tool.smtp.symbol
         case "delivery", "swaks", "swaks.command": return Tool.send.symbol

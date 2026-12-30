@@ -114,15 +114,24 @@ internal static class Ui
     private static readonly Color Gray = Color.FromArgb(255, 112, 112, 112);
     private static Color Tint(this Tool tool) => tool switch
     {
-        Tool.Domain or Tool.Message => Color.FromArgb(255, 47, 120, 242),
-        Tool.Smtp or Tool.Tls or Tool.Send => Color.FromArgb(255, 18, 144, 159),
-        Tool.Spf or Tool.Dkim or Tool.Dmarc => Color.FromArgb(255, 148, 84, 228),
+        Tool.Domain or Tool.Policies or Tool.Reputation or Tool.Reports or Tool.Message or Tool.Compare or Tool.Bounce or Tool.Scrub => Color.FromArgb(255, 47, 120, 242),
+        Tool.Smtp or Tool.Tls or Tool.Send or Tool.Listen or Tool.Probe => Color.FromArgb(255, 18, 144, 159),
+        Tool.Spf or Tool.Dkim or Tool.Dmarc or Tool.Records => Color.FromArgb(255, 148, 84, 228),
         Tool.Dns or Tool.Mx or Tool.Ptr => Color.FromArgb(255, 207, 111, 19),
         _ => Gray,
     };
     private static string Glyph(this Tool tool) => tool switch
     {
         Tool.Domain => "\uE9D5",
+        Tool.Policies => "\uE8A5",
+        Tool.Reputation => "\uE8E1",
+        Tool.Reports => "\uE9F9",
+        Tool.Compare => "\uE8AB",
+        Tool.Bounce => "\uE783",
+        Tool.Scrub => "\uED1A",
+        Tool.Listen => "\uE704",
+        Tool.Probe => "\uEBE8",
+        Tool.Records => "\uE90F",
         Tool.Message => "\uE715",
         Tool.Smtp => "\uE968",
         Tool.Tls => "\uE72E",

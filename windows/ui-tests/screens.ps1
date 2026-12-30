@@ -98,6 +98,14 @@ try {
   Start-Sleep 1
   Save-Screen '5-dmarc-dark'
   Open-Screen 'Message Inspector'; Save-Screen '6-message-dark'
+  Open-Screen 'Bounce Explainer'; Set-Field 'Error' '550 5.7.26 This mail is unauthenticated'; Press 'Run'
+  [void](Find 'JSON' ([Windows.Automation.SelectionItemPattern]) 40)
+  Start-Sleep 1; Save-Screen '10-bounce-dark'
+  Open-Screen 'Record Builder'; Press 'Run'
+  [void](Find 'JSON' ([Windows.Automation.SelectionItemPattern]) 40)
+  Start-Sleep 1; Save-Screen '11-records-dark'
+  Open-Screen 'Test Server'; Save-Screen '12-test-server-dark'
+  Open-Screen 'Compare Messages'; Save-Screen '13-compare-dark'
   Open-Screen 'History'; Start-Sleep 2
   Open-Screen '127.0.0.1:2525, 1 warning'
   Save-Screen '4-history-dark'

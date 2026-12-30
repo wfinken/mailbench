@@ -1,11 +1,11 @@
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use mailbench_core::{
-    auth,
+    auth, bounce, compare,
     dns::Dns,
-    message,
+    domain, explain, formats, listen, message, probe, reports, reputation, scrub,
     smtp::{self, SmtpOptions, TlsMode},
-    storage, swaks, *,
+    storage, swaks, text, *,
 };
 use serde_json::json;
 use std::{net::IpAddr, path::PathBuf, time::Duration};
@@ -50,7 +50,45 @@ enum Cmd {
     },
     Mx {
         domain: String,
+        #[arg(
+            long,
+            help = "Also connect to every mail server over IPv4 and IPv6; sends nothing"
+        )]
+        probe: bool,
+        #[arg(long, default_value = "mailbench.local")]
+        ehlo: String,
     },
+    /// MTA-STS, TLS reporting, DANE, BIMI and mail app setup for a domain
+    Policies {
+        domain: String,
+    },
+    /// Blocklists, network owner and domain age. Tells outside services what you're checking
+    Reputation {
+        target: String,
+        #[arg(
+            long,
+            help = "DNS server for blocklist lookups; many lists refuse public resolvers"
+        )]
+        resolver: Option<IpAddr>,
+    },
+    /// Writes SPF, DMARC, TLS-RPT and MTA-STS records to paste into DNS. Changes nothing
+    Records(Records),
+    /// Explains a bounce message or an SMTP error
+    Bounce {
+        #[arg(required_unless_present = "text", conflicts_with = "text")]
+        file: Option<PathBuf>,
+        #[arg(long, help = "An error such as \"550 5.7.26 ...\"")]
+        text: Option<String>,
+    },
+    /// Reads DMARC and TLS reports: XML, JSON, gzip, zip, or the email they came in
+    Aggregate {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Runs a local receiving server for tests. Nothing is relayed
+    Listen(Listen),
+    /// Security checks for a mail server you run or are allowed to test
+    Probe(ServerProbe),
     Ptr {
         ip: IpAddr,
     },
@@ -103,6 +141,107 @@ enum Cmd {
     Doctor,
 }
 #[derive(Args)]
+struct Records {
+    domain: String,
+    #[arg(long, help = "An IP address or range that sends mail; repeatable")]
+    ip: Vec<String>,
+    #[arg(long, help = "A service's SPF domain; repeatable")]
+    include: Vec<String>,
+    #[arg(long, help = "The domain's own MX servers send mail")]
+    mx: bool,
+    #[arg(long, value_enum, default_value_t = Policy::None)]
+    policy: Policy,
+    #[arg(long, help = "Address that receives DMARC and TLS reports")]
+    report_to: Option<String>,
+    #[arg(long, help = "A mail server to put in an MTA-STS policy; repeatable")]
+    mta_sts: Vec<String>,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum Policy {
+    None,
+    Quarantine,
+    Reject,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum Behavior {
+    Accept,
+    Greylist,
+    Reject,
+    Tempfail,
+    Full,
+    RejectContent,
+    Drop,
+    Busy,
+}
+impl From<Behavior> for listen::Behavior {
+    fn from(b: Behavior) -> Self {
+        match b {
+            Behavior::Accept => Self::Accept,
+            Behavior::Greylist => Self::Greylist,
+            Behavior::Reject => Self::Reject,
+            Behavior::Tempfail => Self::Tempfail,
+            Behavior::Full => Self::Full,
+            Behavior::RejectContent => Self::RejectContent,
+            Behavior::Drop => Self::Drop,
+            Behavior::Busy => Self::Busy,
+        }
+    }
+}
+#[derive(Args)]
+struct Listen {
+    #[arg(
+        long,
+        default_value = "127.0.0.1:2525",
+        help = "Address and port, or only a port"
+    )]
+    bind: String,
+    #[arg(long, value_enum, default_value_t = Behavior::Accept)]
+    behavior: Behavior,
+    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u64).range(0..=600), help = "Seconds to wait before each reply")]
+    delay: u64,
+    #[arg(long, help = "Stop after this many messages or refused attempts")]
+    count: Option<usize>,
+    #[arg(long = "for", value_name = "SECONDS", help = "Stop after this long")]
+    duration: Option<u64>,
+    #[arg(
+        long,
+        value_name = "FOLDER",
+        help = "Save each message as an .eml file"
+    )]
+    output: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Offer sign-in and accept any password; passwords are never recorded"
+    )]
+    auth: bool,
+    #[arg(long, requires = "key", help = "PEM certificate; turns on STARTTLS")]
+    cert: Option<PathBuf>,
+    #[arg(long, requires = "cert", help = "PEM private key in PKCS #8 format")]
+    key: Option<PathBuf>,
+    #[arg(long, help = "Allow an address that other computers can reach")]
+    allow_remote: bool,
+}
+#[derive(Args)]
+struct ServerProbe {
+    #[command(flatten)]
+    probe: Probe,
+    #[arg(long, help = "Confirms that you run this server or may test it")]
+    authorized: bool,
+    #[arg(long, help = "A domain this server receives mail for")]
+    domain: Option<String>,
+    #[arg(
+        long,
+        help = "A test mailbox on this server, for the SMTP smuggling check"
+    )]
+    to: Option<String>,
+    #[arg(
+        long,
+        default_value = "probe@example.net",
+        help = "An outside address for the relay check; nothing is sent to it"
+    )]
+    relay_to: String,
+}
+#[derive(Args)]
 struct Check {
     domain: Option<String>,
     #[arg(long)]
@@ -135,6 +274,10 @@ enum Dkim {
         domain: String,
         #[arg(long)]
         selector: String,
+    },
+    /// Tries common selector names
+    Discover {
+        domain: String,
     },
     Inspect {
         name: String,
@@ -243,6 +386,35 @@ enum Message {
     Inspect {
         file: PathBuf,
     },
+    /// Route, DKIM, phishing signs, bulk mail rules and bounces, explained
+    Analyze {
+        file: PathBuf,
+        #[arg(long, help = "Skip the DNS lookups that check signatures")]
+        offline: bool,
+    },
+    /// What changed between two copies of a message
+    Compare {
+        before: PathBuf,
+        after: PathBuf,
+    },
+    /// A copy without names, addresses, public IPs or content
+    Scrub {
+        file: PathBuf,
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Turns an Outlook .msg file into .eml
+    Convert {
+        file: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Saves the messages in an .mbox, or the attachments in an .eml, .msg or winmail.dat
+    Extract {
+        file: PathBuf,
+        #[arg(long, value_name = "FOLDER")]
+        output: PathBuf,
+    },
     Build {
         #[arg(long)]
         from: String,
@@ -293,7 +465,24 @@ enum ReportFormat {
     Markdown,
     Html,
 }
+/// A message as .eml bytes, converted from .msg or a one-message .mbox when needed.
 async fn read_message(path: &PathBuf) -> Result<Vec<u8>> {
+    formats::normalize(read_file(path).await?)
+}
+/// Writes a new file; an existing one is never replaced.
+async fn write_new(path: &std::path::Path, data: &[u8]) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .await
+        .with_context(|| format!("Couldn't create {}", path.display()))?;
+    file.write_all(data).await?;
+    file.flush().await?;
+    Ok(())
+}
+async fn read_file(path: &PathBuf) -> Result<Vec<u8>> {
     let bytes = if path.as_os_str() == "-" {
         use tokio::io::AsyncReadExt;
         let mut b = vec![];
@@ -362,10 +551,121 @@ async fn execute(cli: &Cli) -> Result<Session> {
                     .await,
             ]
         }
-        Cmd::Mx { domain } => vec![dns()?.mx(domain).await],
+        Cmd::Mx {
+            domain,
+            probe: false,
+            ..
+        } => vec![dns()?.mx(domain).await],
+        Cmd::Mx { domain, ehlo, .. } => {
+            let base = SmtpOptions {
+                ehlo: ehlo.clone(),
+                timeout_secs: cli.timeout,
+                ..Default::default()
+            };
+            probe::every_mx(&dns()?, domain, &base).await
+        }
+        Cmd::Policies { domain } => {
+            let d = dns()?;
+            let (a, b, c, e, f) = tokio::join!(
+                domain::mta_sts(&d, domain, timeout),
+                domain::tls_rpt(&d, domain),
+                domain::dane(&d, domain),
+                domain::bimi(&d, domain),
+                domain::mail_apps(&d, domain)
+            );
+            vec![a, b, c, e, f]
+        }
+        Cmd::Reputation { target, resolver } => {
+            reputation::check(&Dns::new(*resolver, false, timeout)?, target, timeout).await
+        }
+        Cmd::Records(r) => {
+            let policy = match r.policy {
+                Policy::None => "none",
+                Policy::Quarantine => "quarantine",
+                Policy::Reject => "reject",
+            };
+            let plan = domain::Plan {
+                ips: r.ip.clone(),
+                includes: r.include.clone(),
+                mx: r.mx,
+                policy: policy.into(),
+                report_to: r.report_to.clone(),
+                mta_sts_hosts: r.mta_sts.clone(),
+            };
+            domain::build(&r.domain, &plan)?
+        }
+        Cmd::Bounce { file, text } => {
+            if let Some(text) = text {
+                vec![bounce::explain(text, "", "error")]
+            } else if let Some(file) = file {
+                let raw = read_message(file).await?;
+                let mail = text::parse(&raw)?;
+                vec![bounce::explain_message(&raw, &mail)
+                    .context("This message isn't a bounce or a complaint")?]
+            } else {
+                bail!("Give a file or --text")
+            }
+        }
+        Cmd::Aggregate { files } => {
+            let mut found = vec![];
+            for file in files {
+                found.extend(
+                    reports::read(&read_file(file).await?)
+                        .with_context(|| format!("{}", file.display()))?,
+                );
+            }
+            found
+        }
+        Cmd::Listen(l) => {
+            let bind = if l.bind.parse::<u16>().is_ok() {
+                format!("127.0.0.1:{}", l.bind)
+            } else {
+                l.bind.clone()
+            };
+            let bind: std::net::SocketAddr = bind
+                .parse()
+                .context("Use an address and port such as 127.0.0.1:2525, or only a port")?;
+            if !bind.ip().is_loopback() && !l.allow_remote {
+                bail!("Other computers could reach {bind}. Add --allow-remote if you want that");
+            }
+            let identity = match (&l.cert, &l.key) {
+                (Some(cert), Some(key)) => Some(listen::identity(
+                    &tokio::fs::read(cert).await?,
+                    &tokio::fs::read(key).await?,
+                )?),
+                _ => None,
+            };
+            let options = listen::Options {
+                bind,
+                behavior: l.behavior.into(),
+                delay: Duration::from_secs(l.delay),
+                count: l.count,
+                duration: l.duration.map(Duration::from_secs),
+                output: l.output.clone(),
+                auth: l.auth,
+                identity,
+            };
+            listen::run(options, !cli.quiet, stop_signal()).await?
+        }
+        Cmd::Probe(p) => {
+            if !p.authorized {
+                bail!("These checks can look like an attack. Add --authorized to confirm that you run this server or may test it");
+            }
+            let plan = probe::Plan {
+                domain: p.domain.as_deref(),
+                recipient: p.to.as_deref(),
+                relay_to: &p.relay_to,
+            };
+            probe::run(&p.probe.options(cli.timeout)?, &plan).await?
+        }
         Cmd::Ptr { ip } => vec![dns()?.ptr(*ip).await],
         Cmd::Spf { command } => match command {
-            Spf::Check { domain } => vec![auth::spf_record(&dns()?, domain).await],
+            Spf::Check { domain } => {
+                let d = dns()?;
+                let (record, tree) =
+                    tokio::join!(auth::spf_record(&d, domain), domain::spf_tree(&d, domain));
+                vec![record, tree]
+            }
             Spf::Test {
                 domain,
                 ip,
@@ -385,6 +685,7 @@ async fn execute(cli: &Cli) -> Result<Session> {
             Dkim::Check { domain, selector } => {
                 vec![auth::dkim_key(&dns()?, domain, selector).await]
             }
+            Dkim::Discover { domain } => domain::dkim_discover(&dns()?, domain).await,
             Dkim::Inspect { name } => {
                 let (selector, domain) = name
                     .split_once("._domainkey.")
@@ -482,6 +783,63 @@ async fn execute(cli: &Cli) -> Result<Session> {
         | Cmd::Message {
             command: Message::Inspect { file },
         } => vec![message::inspect(&read_message(file).await?)],
+        Cmd::Message {
+            command: Message::Analyze { file, offline },
+        } => explain::analyze(&read_message(file).await?, !offline, timeout).await,
+        Cmd::Message {
+            command: Message::Compare { before, after },
+        } => compare::compare(&read_message(before).await?, &read_message(after).await?)?,
+        Cmd::Message {
+            command: Message::Scrub { file, output },
+        } => {
+            let (text, mut finding) = scrub::scrub(&read_message(file).await?);
+            if let Some(path) = output {
+                write_new(path, text.as_bytes()).await?;
+                finding = finding.fact("Saved as", path.display());
+            }
+            vec![finding]
+        }
+        Cmd::Message {
+            command: Message::Convert { file, output },
+        } => {
+            let raw = read_message(file).await?;
+            write_new(output, &raw).await?;
+            vec![Finding::titled(
+                "message.convert",
+                "Converted Message",
+                "local",
+                Status::Info,
+                "Saved as .eml",
+            )
+            .fact("Saved as", output.display())
+            .fact("Size", format!("{} bytes", raw.len()))]
+        }
+        Cmd::Message {
+            command: Message::Extract { file, output },
+        } => {
+            let files = formats::safe_names(formats::extract(read_file(file).await?)?);
+            tokio::fs::create_dir_all(output).await?;
+            let mut finding = Finding::titled(
+                "message.extract",
+                "Extracted Files",
+                "local",
+                Status::Info,
+                if files.is_empty() {
+                    "This message has no attachments".into()
+                } else {
+                    format!("{} saved", text::count(files.len(), "file", "files"))
+                },
+            );
+            for (name, data) in &files {
+                write_new(&output.join(name), data).await?;
+                finding = finding.row("file", name, format!("{} bytes", data.len()));
+            }
+            if !files.is_empty() {
+                finding = finding
+                    .advice("Files from email can be harmful. Scan them before you open them.");
+            }
+            vec![finding]
+        }
         Cmd::Message {
             command:
                 Message::Build {
@@ -698,7 +1056,7 @@ async fn main() {
     };
     let result = tokio::select! {
         result=execute(&cli)=>result,
-        _=stop_signal()=>Ok(Session::new("canceled",vec![Finding::error("canceled","local","Operation canceled; an accepted message cannot be recalled")]))
+        _=stop_signal(), if !matches!(&cli.command, Cmd::Listen(_))=>Ok(Session::new("canceled",vec![Finding::error("canceled","local","Operation canceled; an accepted message cannot be recalled")]))
     };
     let (session, mut exit) = match result {
         Ok(s) => {
@@ -732,14 +1090,24 @@ async fn main() {
     } else if !cli.quiet {
         println!("MAILBENCH  {}\n", session.target);
         for f in &session.findings {
+            // Name the item when a session covers several, such as two DKIM keys.
+            let target = if f.target == session.target {
+                String::new()
+            } else {
+                format!(" [{}]", f.target)
+            };
             println!(
-                "{:?}\t{}\t{} ({} ms)",
+                "{:?}\t{}{target}\t{} ({} ms)",
                 f.status, f.test, f.summary, f.duration_ms
             );
             for advice in &f.next_steps {
                 println!("  → {advice}");
             }
-            if cli.verbose > 0 || f.status == Status::Info {
+            let titled = f.evidence.get("title").is_some();
+            if titled {
+                print_details(&f.evidence);
+            }
+            if cli.verbose > 0 || (f.status == Status::Info && !titled) {
                 println!("{}", serde_json::to_string_pretty(&f.evidence).unwrap());
             }
         }
@@ -748,6 +1116,44 @@ async fn main() {
     std::process::exit(exit);
 }
 
+/// Facts and rows as aligned text, so results read well without JSON.
+fn print_details(evidence: &serde_json::Value) {
+    let items = |key: &str| evidence[key].as_array().cloned().unwrap_or_default();
+    let get = |item: &serde_json::Value, key: &str| {
+        // Message text must not be able to send control codes to the terminal.
+        let clean = |c: char| {
+            if c.is_control() && c != '\n' {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        };
+        item[key]
+            .as_str()
+            .unwrap_or("")
+            .replace('\r', "")
+            .chars()
+            .map(clean)
+            .collect::<String>()
+    };
+    for fact in items("facts") {
+        let value = get(&fact, "value").replace('\n', &format!("\n{:28}", ""));
+        println!("    {:<22}  {value}", get(&fact, "label"));
+    }
+    for row in items("rows") {
+        println!("    {:<9} {}", get(&row, "tag"), get(&row, "value"));
+        for line in get(&row, "detail").lines() {
+            println!("    {:<9}   {line}", "");
+        }
+    }
+    let output = get(evidence, "output");
+    if !output.is_empty() {
+        println!();
+        for line in output.lines() {
+            println!("    {line}");
+        }
+    }
+}
 async fn stop_signal() {
     #[cfg(unix)]
     {

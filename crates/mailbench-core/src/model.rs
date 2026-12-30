@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::Instant;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -47,6 +47,47 @@ impl Finding {
     }
     pub fn advice(mut self, text: &str) -> Self {
         self.next_steps.push(text.into());
+        self
+    }
+    /// A finding with a display name. Its evidence uses the generic `facts` and `rows` below,
+    /// which the CLI and both apps can draw without knowing the test.
+    pub fn titled(
+        test: &str,
+        title: &str,
+        target: &str,
+        status: Status,
+        summary: impl Into<String>,
+    ) -> Self {
+        Self::new(test, target, status, summary, json!({"title": title}))
+    }
+    fn push(&mut self, list: &str, item: Value) {
+        match &mut self.evidence[list] {
+            Value::Array(items) => items.push(item),
+            other => *other = json!([item]),
+        }
+    }
+    /// Adds a labeled value, unless it is empty.
+    pub fn fact(mut self, label: &str, value: impl std::fmt::Display) -> Self {
+        let value = value.to_string();
+        if !value.is_empty() {
+            self.push("facts", json!({"label": label, "value": value}));
+        }
+        self
+    }
+    /// Adds a list entry: a short tag, the value and an optional explanation.
+    pub fn row(
+        mut self,
+        tag: impl std::fmt::Display,
+        value: impl std::fmt::Display,
+        detail: impl std::fmt::Display,
+    ) -> Self {
+        let item = json!({"tag": tag.to_string(), "value": value.to_string(), "detail": detail.to_string()});
+        self.push("rows", item);
+        self
+    }
+    /// Adds machine-readable evidence.
+    pub fn with(mut self, key: &str, value: Value) -> Self {
+        self.evidence[key] = value;
         self
     }
     pub fn error(test: &str, target: &str, error: impl std::fmt::Display) -> Self {

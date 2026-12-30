@@ -12,9 +12,9 @@ use tokio::{
     net::{TcpSocket, TcpStream},
 };
 
-trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
+pub(crate) trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
-type Stream = BufReader<Box<dyn Transport>>;
+pub(crate) type Stream = BufReader<Box<dyn Transport>>;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum TlsMode {
@@ -56,21 +56,21 @@ pub struct Event {
     pub direction: String,
     pub text: String,
 }
-struct Connection {
-    stream: Option<Stream>,
-    events: Vec<Event>,
-    start: Instant,
-    tls_info: Value,
+pub(crate) struct Connection {
+    pub(crate) stream: Option<Stream>,
+    pub(crate) events: Vec<Event>,
+    pub(crate) start: Instant,
+    pub(crate) tls_info: Value,
 }
 impl Connection {
-    fn event(&mut self, direction: &str, text: impl Into<String>) {
+    pub(crate) fn event(&mut self, direction: &str, text: impl Into<String>) {
         self.events.push(Event {
             elapsed_ms: self.start.elapsed().as_millis() as u64,
             direction: direction.into(),
             text: text.into(),
         });
     }
-    async fn reply(&mut self) -> Result<(u16, Vec<String>)> {
+    pub(crate) async fn reply(&mut self) -> Result<(u16, Vec<String>)> {
         let mut lines = vec![];
         let mut expected = None;
         loop {
@@ -108,7 +108,7 @@ impl Connection {
             }
         }
     }
-    async fn command(&mut self, line: &str, secret: bool) -> Result<(u16, Vec<String>)> {
+    pub(crate) async fn command(&mut self, line: &str, secret: bool) -> Result<(u16, Vec<String>)> {
         single_line(line)?;
         self.event("client", if secret { "[AUTH REDACTED]" } else { line });
         let stream = self.stream.as_mut().context("No SMTP connection")?;
@@ -116,13 +116,69 @@ impl Connection {
         stream.flush().await?;
         self.reply().await
     }
-    async fn upgrade(&mut self, o: &SmtpOptions) -> Result<()> {
+    pub(crate) fn new() -> Self {
+        Self {
+            stream: None,
+            events: vec![],
+            start: Instant::now(),
+            tls_info: Value::Null,
+        }
+    }
+    /// Connects, negotiates TLS and introduces itself. Returns the EHLO reply.
+    pub(crate) async fn greet(&mut self, o: &SmtpOptions) -> Result<Vec<String>> {
+        single_line(&o.ehlo)?;
+        self.event("connect", format!("{}:{}", o.host, o.port));
+        self.stream = Some(BufReader::new(Box::new(connect(o).await?)));
+        if o.tls == TlsMode::Implicit {
+            self.upgrade(o).await?;
+        }
+        let (code, _) = self.reply().await?;
+        if code != 220 {
+            bail!("SMTP banner rejected with {code}");
+        }
+        let (mut code, mut extensions) = self.command(&format!("EHLO {}", o.ehlo), false).await?;
+        if code != 250 && o.tls == TlsMode::Off {
+            (code, extensions) = self.command(&format!("HELO {}", o.ehlo), false).await?;
+        }
+        if code != 250 {
+            bail!("EHLO/HELO failed with {code}");
+        }
+        if o.tls == TlsMode::Starttls {
+            if !extensions.iter().any(|s| {
+                s.get(4..)
+                    .is_some_and(|v| v.eq_ignore_ascii_case("STARTTLS"))
+            }) {
+                bail!("STARTTLS required but not advertised");
+            }
+            let (mut code, _) = self.command("STARTTLS", false).await?;
+            if code != 220 {
+                bail!("STARTTLS refused with {code}");
+            }
+            self.upgrade(o).await?;
+            (code, extensions) = self.command(&format!("EHLO {}", o.ehlo), false).await?;
+            if code != 250 {
+                bail!("Post-TLS EHLO failed with {code}");
+            }
+        }
+        Ok(extensions)
+    }
+    pub(crate) async fn upgrade(&mut self, o: &SmtpOptions) -> Result<()> {
+        self.upgrade_with(o, native_tls::Protocol::Tlsv12, None)
+            .await
+    }
+    pub(crate) async fn upgrade_with(
+        &mut self,
+        o: &SmtpOptions,
+        oldest: native_tls::Protocol,
+        newest: Option<native_tls::Protocol>,
+    ) -> Result<()> {
         let stream = self.stream.take().context("No SMTP connection")?;
         if !stream.buffer().is_empty() {
             bail!("Unexpected bytes buffered before TLS upgrade");
         }
         let mut builder = native_tls::TlsConnector::builder();
-        builder.min_protocol_version(Some(native_tls::Protocol::Tlsv12));
+        builder.min_protocol_version(Some(oldest));
+        builder.max_protocol_version(newest);
         if let Some(path) = &o.ca_file {
             builder.add_root_certificate(native_tls::Certificate::from_pem(
                 &tokio::fs::read(path).await?,
@@ -262,40 +318,7 @@ pub async fn run(o: &SmtpOptions, submission: Option<Submission<'_>>) -> Finding
         tls_info: Value::Null,
     };
     let result = tokio::time::timeout(Duration::from_secs(o.timeout_secs), async {
-        single_line(&o.ehlo)?;
-        c.event("connect", &target);
-        c.stream = Some(BufReader::new(Box::new(connect(o).await?)));
-        if o.tls == TlsMode::Implicit {
-            c.upgrade(o).await?;
-        }
-        let (code, _) = c.reply().await?;
-        if code != 220 {
-            bail!("SMTP banner rejected with {code}");
-        }
-        let (mut code, mut extensions) = c.command(&format!("EHLO {}", o.ehlo), false).await?;
-        if code != 250 && o.tls == TlsMode::Off {
-            (code, extensions) = c.command(&format!("HELO {}", o.ehlo), false).await?;
-        }
-        if code != 250 {
-            bail!("EHLO/HELO failed with {code}");
-        }
-        if o.tls == TlsMode::Starttls {
-            if !extensions.iter().any(|s| {
-                s.get(4..)
-                    .is_some_and(|v| v.eq_ignore_ascii_case("STARTTLS"))
-            }) {
-                bail!("STARTTLS required but not advertised");
-            }
-            let (mut code, _) = c.command("STARTTLS", false).await?;
-            if code != 220 {
-                bail!("STARTTLS refused with {code}");
-            }
-            c.upgrade(o).await?;
-            (code, extensions) = c.command(&format!("EHLO {}", o.ehlo), false).await?;
-            if code != 250 {
-                bail!("Post-TLS EHLO failed with {code}");
-            }
-        }
+        let extensions = c.greet(o).await?;
         if let Some(s) = submission {
             single_line(s.sender)?;
             for recipient in s.recipients {
@@ -386,7 +409,17 @@ pub async fn run(o: &SmtpOptions, submission: Option<Submission<'_>>) -> Finding
             Value::Null,
         ),
     };
-    let mut summary = summary;
+    let (mut status, mut summary): (Status, String) = (status, summary);
+    let days = c.tls_info["days_remaining"].as_i64();
+    if let Some(days) = days.filter(|d| *d < 14 && status == Status::Pass) {
+        status = Status::Warn;
+        let left = match days {
+            ..=0 => "within a day".into(),
+            1 => "in 1 day".into(),
+            days => format!("in {days} days"),
+        };
+        summary = format!("{summary}. The certificate expires {left}");
+    }
     for secret in secrets.iter().filter(|s| !s.is_empty()) {
         summary = summary.replace(secret, "[REDACTED]");
         for event in &mut c.events {

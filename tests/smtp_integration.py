@@ -93,11 +93,17 @@ with tempfile.TemporaryDirectory() as directory:
     ca_config.write_text('[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ca\n[dn]\nCN=Mailbench Test CA\n[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n')
     server_config.write_text('[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=localhost\n')
     extensions.write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost\n')
-    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(ca_key), '-out', str(ca), '-days', '1', '-config', str(ca_config)], check=True, capture_output=True)
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(ca_key), '-out', str(ca), '-days', '60', '-config', str(ca_config)], check=True, capture_output=True)
     subprocess.run(['openssl', 'req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(key), '-out', str(csr), '-config', str(server_config)], check=True, capture_output=True)
-    subprocess.run(['openssl', 'x509', '-req', '-in', str(csr), '-CA', str(ca), '-CAkey', str(ca_key), '-CAcreateserial', '-out', str(cert), '-days', '1', '-sha256', '-extfile', str(extensions)], check=True, capture_output=True)
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(cert, key)
+    def server_context(days):
+        subprocess.run(['openssl', 'x509', '-req', '-in', str(csr), '-CA', str(ca), '-CAkey', str(ca_key), '-CAcreateserial', '-out', str(cert), '-days', str(days), '-sha256', '-extfile', str(extensions)], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        return context
+    s = Server(context=server_context(1))
+    data, _ = run(s, 'tls', f'localhost:{s.port}', '--ca-file', str(ca), expected=2)
+    assert 'The certificate expires' in data['findings'][0]['summary']
+    ctx = server_context(30)
     s = Server(context=ctx, echo_secret=True)
     data, text = run(s, 'send', f'localhost:{s.port}', '--ca-file', str(ca), '--from', 'a@example.com', '--to', 'b@example.net', '--username', 'tester', '--password-stdin', password='local-test-secret\n')
     assert data['findings'][0]['status'] == 'PASS'
@@ -110,6 +116,23 @@ with tempfile.TemporaryDirectory() as directory:
     run(s, 'tls', f'localhost:{s.port}', '--ca-file', str(ca), '--sni', 'wrong.example', expected=1)
     s = Server(context=ctx, implicit=True)
     run(s, 'tls', f'localhost:{s.port}', '--tls-mode', 'implicit', '--ca-file', str(ca))
+    # Mailbench's own test server, over verified STARTTLS, then probed.
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]
+    server = subprocess.Popen([binary, 'listen', '--bind', str(port), '--for', '30', '--cert', str(cert), '--key', str(key), '--json'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        server.stderr.readline()
+        def connect(*args, expected):
+            result = subprocess.run([binary, *args, '--ca-file', str(ca), '--json'], capture_output=True, text=True, timeout=25)
+            assert result.returncode == expected, (result.returncode, result.stdout, result.stderr)
+            return {f['test']: f['status'] for f in json.loads(result.stdout)['findings']}
+        connect('send', f'localhost:{port}', '--from', 'a@example.com', '--to', 'b@example.net', expected=0)
+        found = connect('probe', f'localhost:{port}', '--authorized', '--domain', 'example.com', expected=1)
+        assert found['probe.injection'] == 'PASS' and found['probe.relay'] == 'FAIL', found
+    finally:
+        server.kill()
+        server.communicate()
     s = Server(reject=True)
     data, _ = run(s, 'send', f'localhost:{s.port}', '--tls-mode', 'off', '--from', 'a@example.com', '--to', 'b@example.net', expected=1)
     assert not s.message

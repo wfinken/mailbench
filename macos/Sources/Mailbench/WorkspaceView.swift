@@ -32,6 +32,9 @@ struct WorkspaceView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 18).padding(.vertical, 12)
+                // The list is long enough to scroll beneath this row.
+                .background(.bar)
+                .overlay(alignment: .top) { Divider() }
             }
             .navigationSplitViewColumnWidth(min: 215, ideal: 225, max: 280)
         } detail: {
@@ -78,7 +81,9 @@ struct ToolView: View {
     private var isRunning: Bool { workspace.running == tool }
     private var session: Session? { workspace.outcome.session }
     private var hasInspector: Bool { (session?.findings.count ?? 0) > 1 }
-    private var usesFile: Bool { tool == .message || ([.dkim, .dmarc].contains(tool) && workspace.inputs.source == .message) }
+    private var usesFile: Bool { workspace.inputs.usesFile(tool) }
+    private var slot: Inputs.FileSlot { tool == .reports ? .report : .message }
+    private var chosen: URL? { tool == .reports ? workspace.inputs.report : workspace.inputs.file }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -101,6 +106,11 @@ struct ToolView: View {
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 options
+                if tool == .listen && isRunning {
+                    Panel("Waiting for Mail", symbol: "antenna.radiowaves.left.and.right", tint: .teal) {
+                        Text("Send a message to 127.0.0.1 port \(workspace.inputs.port) without encryption. This stops after one message or five minutes.").textSelection(.enabled)
+                    }
+                }
                 if let error = workspace.outcome.error {
                     Panel("Couldn’t Finish", symbol: "exclamationmark.triangle.fill", tint: .red) { Text(error).textSelection(.enabled) }
                 }
@@ -111,7 +121,7 @@ struct ToolView: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { commandBar }
-        .navigationSubtitle(isRunning ? "Running…" : session?.tally ?? tool.explanation)
+        .navigationSubtitle(isRunning ? (tool == .listen ? "Waiting for mail…" : "Running…") : session?.tally ?? tool.explanation)
         .toolbar { toolbar }
         .inspector(isPresented: Binding(get: { hasInspector && inspecting }, set: { inspecting = $0 })) {
             ScrollView {
@@ -133,17 +143,23 @@ struct ToolView: View {
         .onChange(of: workspace.focusRequests) { focused = true }
         .dropDestination(for: URL.self) { urls, _ in
             guard usesFile, let url = urls.first(where: \.isFileURL) else { return false }
-            workspace.inputs.file = url
+            // With two files to fill, a drop goes to the first empty one, and two at once fill both.
+            let files = urls.filter(\.isFileURL)
+            if tool == .compare {
+                if files.count > 1 { workspace.inputs.after = files[1] }
+                else if workspace.inputs.file != nil { workspace.inputs.after = url; return true }
+            }
+            workspace.use(url, for: slot)
             return true
         } isTargeted: { dropping = $0 && usesFile }
-        .fileImporter(isPresented: $workspace.choosingMessage, allowedContentTypes: [.emailMessage, .plainText, .data]) { result in
-            if case .success(let url) = result { workspace.inputs.file = url }
+        .fileImporter(isPresented: $workspace.choosingFile, allowedContentTypes: [.emailMessage, .plainText, .data]) { result in
+            if case .success(let url) = result { workspace.use(url, for: workspace.fileSlot) }
         }
-        .confirmationDialog("Send this test message?", isPresented: $workspace.confirmingSend) {
-            Button("Send") { workspace.perform() }
+        .confirmationDialog(tool == .probe ? "Are you allowed to test this server?" : "Send this test message?", isPresented: $workspace.confirmingSend) {
+            Button(tool == .probe ? "Yes, Run the Checks" : "Send") { workspace.perform() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("One message will be sent to \(workspace.inputs.recipient) through \(workspace.inputs.host).")
+            Text(tool == .probe ? "These checks can look like an attack to \(workspace.inputs.host). Only continue if you run it or have permission." : "One message will be sent to \(workspace.inputs.recipient) through \(workspace.inputs.host).")
         }
     }
 
@@ -169,12 +185,12 @@ struct ToolView: View {
 
     private var targetBar: some View {
         HStack(spacing: 10) {
-            Image(systemName: usesFile ? "envelope" : [.send, .smtp, .tls].contains(tool) ? "server.rack" : "globe")
+            Image(systemName: usesFile ? "envelope" : [.send, .smtp, .tls, .listen, .probe].contains(tool) ? "server.rack" : "globe")
                 .foregroundStyle(.secondary).frame(width: 18)
             if usesFile {
-                Button { workspace.choosingMessage = true } label: {
-                    Text(workspace.inputs.file?.lastPathComponent ?? "Choose or drop an .eml file")
-                        .foregroundStyle(workspace.inputs.file == nil ? .secondary : .primary)
+                Button { workspace.choose(slot) } label: {
+                    Text(chosen?.lastPathComponent ?? (tool == .reports ? "Choose or drop a report" : tool == .compare ? "Choose or drop the message as sent" : "Choose or drop an .eml or .msg file"))
+                        .foregroundStyle(chosen == nil ? .secondary : .primary)
                         .lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
@@ -197,7 +213,10 @@ struct ToolView: View {
     }
     @ViewBuilder private var targetField: some View {
         switch tool {
-        case .smtp, .tls, .send: TextField("Server", text: inputs.host, prompt: Text("mail.example.com:25"))
+        case .reputation: TextField("IP address or domain", text: inputs.lookup, prompt: Text("192.0.2.20 or example.com"))
+        case .bounce: TextField("Error", text: inputs.failure, prompt: Text("550 5.7.26 …"))
+        case .listen: TextField("Port", text: inputs.port, prompt: Text("2525"))
+        case .smtp, .tls, .send, .probe: TextField("Server", text: inputs.host, prompt: Text("mail.example.com:25"))
         case .ptr: TextField("IP address", text: inputs.ip, prompt: Text("192.0.2.20"))
         default: TextField("Domain", text: inputs.domain, prompt: Text("example.com"))
         }
@@ -236,10 +255,65 @@ struct ToolView: View {
             sendOptions
         case .message:
             OptionGroup {
+                if !workspace.inputs.authenticate {
+                    OptionRow("Look up DKIM keys") { Toggle("Look up DKIM keys", isOn: inputs.checkKeys) }
+                }
                 OptionRow("Authenticate sender") { Toggle("Authenticate sender", isOn: inputs.authenticate) }
                 if workspace.inputs.authenticate { envelopeRows }
             }
-        case .mx, .ptr, .history, .profiles:
+        case .mx:
+            OptionGroup {
+                OptionRow("Connect to servers") { Toggle("Connect to servers", isOn: inputs.connect) }
+                    .help("Tests every mail server over IPv4 and IPv6. No message is sent.")
+            }
+        case .reputation:
+            OptionGroup {
+                OptionRow("Resolver") { TextField("Resolver", text: inputs.resolver, prompt: Text("system")) }
+                    .help("Many blocklists refuse public DNS services. Use your provider’s or your own.")
+            }
+        case .compare:
+            OptionGroup {
+                OptionRow("Received copy") {
+                    Button { workspace.choose(.after) } label: {
+                        Text(workspace.inputs.after?.lastPathComponent ?? "choose or drop").lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(workspace.inputs.after == nil ? .secondary : .primary)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        case .listen:
+            OptionGroup {
+                OptionRow("Behavior") {
+                    Picker("Behavior", selection: inputs.behavior) { ForEach(Inputs.Behavior.allCases) { Text($0.title).tag($0) } }
+                }
+                OptionRow("Offer sign-in") { Toggle("Offer sign-in", isOn: inputs.signIn) }
+                    .help("Accepts any password and never records it.")
+            }
+        case .probe:
+            OptionGroup {
+                OptionRow("Its mail domain") { TextField("Its mail domain", text: inputs.domain, prompt: Text("optional")) }
+                OptionRow("Test mailbox") { TextField("Test mailbox", text: inputs.mailbox, prompt: Text("optional, for the smuggling check")) }
+                OptionRow("Outside address") { TextField("Outside address", text: inputs.relayTo, prompt: Text(verbatim: "probe@example.net")) }
+                securityRow
+                ehloRow
+            }
+        case .records:
+            OptionGroup {
+                OptionRow("Sending IPs") { TextField("Sending IPs", text: inputs.senders, prompt: Text("192.0.2.1, 198.51.100.0/24")) }
+                OptionRow("Mail services") { TextField("Mail services", text: inputs.services, prompt: Text("_spf.google.com")) }
+                OptionRow("MX servers send") { Toggle("MX servers send", isOn: inputs.usesMX) }
+                OptionRow("DMARC policy") {
+                    Picker("DMARC policy", selection: inputs.policy) {
+                        Text("Watch Only").tag("none")
+                        Text("Send to Spam").tag("quarantine")
+                        Text("Reject").tag("reject")
+                    }
+                }
+                OptionRow("Send reports to") { TextField("Send reports to", text: inputs.reportTo, prompt: Text("optional")) }
+                OptionRow("MTA-STS servers") { TextField("MTA-STS servers", text: inputs.policyHosts, prompt: Text("optional, mx.example.com")) }
+            }
+        case .ptr, .policies, .reports, .bounce, .scrub, .history, .profiles:
             EmptyView()
         }
     }
@@ -287,7 +361,7 @@ struct ToolView: View {
         }
     }
     private var selectorRow: some View {
-        OptionRow("DKIM selector") { TextField("DKIM selector", text: inputs.selector, prompt: Text(tool == .dkim ? "required" : "optional")) }
+        OptionRow("DKIM selector") { TextField("DKIM selector", text: inputs.selector, prompt: Text(tool == .dkim ? "empty tries common names" : "optional")) }
     }
     private var ipRow: some View {
         OptionRow("Sending IP") { TextField("Sending IP", text: inputs.ip, prompt: Text(usesFile ? "required" : "optional")) }

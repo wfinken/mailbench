@@ -49,7 +49,7 @@ public sealed record Finding(
     [property: JsonPropertyName("duration_ms")] long DurationMs)
 {
     [JsonIgnore]
-    public string Title => Test switch
+    public string Title => Evidence.At("title").Text() is { Length: > 0 } named ? named : Test switch // Newer tests name themselves.
     {
         "mx" => "MX Records",
         "ptr" => "Reverse DNS",
@@ -79,8 +79,17 @@ public sealed record Finding(
         "mx" => Tool.Mx,
         "ptr" => Tool.Ptr,
         "dns" => Tool.Dns,
-        "spf" or "spf.dns" => Tool.Spf,
-        "dkim.dns" or "dkim.verify" => Tool.Dkim,
+        "spf" or "spf.dns" or "spf.tree" => Tool.Spf,
+        "dkim.dns" or "dkim.verify" or "dkim.explain" or "dkim.discover" or "arc" => Tool.Dkim,
+        "blocklists" or "network" or "registration" => Tool.Reputation,
+        "mta-sts" or "tls-rpt" or "dane" or "bimi" or "mail-apps" => Tool.Policies,
+        "bounce" => Tool.Bounce,
+        "records" => Tool.Records,
+        "message.scrub" => Tool.Scrub,
+        _ when Test.StartsWith("compare.") => Tool.Compare,
+        _ when Test.StartsWith("report.") => Tool.Reports,
+        _ when Test.StartsWith("listen") => Tool.Listen,
+        _ when Test.StartsWith("probe") => Tool.Probe,
         "dmarc.dns" or "dmarc.evaluate" => Tool.Dmarc,
         "smtp" => Tool.Smtp,
         "delivery" or "swaks" or "swaks.command" => Tool.Send,
@@ -156,6 +165,8 @@ public static class Facts
     }
     public static RecordRow[] Records(Finding finding)
     {
+        var rows = finding.Evidence.At("rows").Items();
+        if (rows.Length > 0) return [.. rows.Select(r => new RecordRow(r.At("tag").Text(), r.At("value").Text(), r.At("detail").Text()))];
         var items = finding.Evidence.At("records").Items();
         static string Addresses(JsonElement item) => string.Join(", ", item.At("addresses").Items().Select(a => a.Text()));
         return finding.Test switch
@@ -215,7 +226,7 @@ public static class Facts
         ("dkim_alignment", "DKIM alignment"), ("spf_alignment", "SPF alignment"), ("trace_id", "Trace ID"),
     ];
     public static (string Label, string Value)[] Details(Finding finding) =>
-        [.. Known.Select(k => (k.Key, k.Label, Value: finding.Evidence.At(k.Key).Text())).Where(k => k.Value.Length > 0).Select(k => (k.Label, k.Key switch
+        [.. finding.Evidence.At("facts").Items().Select(f => (f.At("label").Text(), f.At("value").Text())), .. Known.Select(k => (k.Key, k.Label, Value: finding.Evidence.At(k.Key).Text())).Where(k => k.Value.Length > 0).Select(k => (k.Label, k.Key switch
         {
             "key_bits" => k.Value + " bits",
             "size_bytes" => k.Value + " bytes",

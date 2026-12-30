@@ -82,7 +82,12 @@ internal sealed partial class ToolPage : Grid, IScreen
         Drop += async (_, e) =>
         {
             if (!Inputs.UsesFile(tool) || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-            if ((await e.DataView.GetStorageItemsAsync()).OfType<StorageFile>().FirstOrDefault() is { } file) UseFile(file.Path);
+            if ((await e.DataView.GetStorageItemsAsync()).OfType<StorageFile>().FirstOrDefault() is not { } first) return;
+            // With two files to fill, a drop goes to the first empty one, and two at once fill both.
+            var paths = (await e.DataView.GetStorageItemsAsync()).OfType<StorageFile>().Select(f => f.Path).ToArray();
+            if (tool == Tool.Compare && paths.Length > 1) { Inputs.After = paths[1]; ShowOptions(); }
+            else if (tool == Tool.Compare && Inputs.File is not null) { Inputs.After = first.Path; ShowOptions(); Changed(); return; }
+            UseFile(first.Path);
         };
     }
 
@@ -95,21 +100,22 @@ internal sealed partial class ToolPage : Grid, IScreen
 
     public void FocusTarget() => field?.Focus(FocusState.Programmatic);
 
-    /// <summary>The primary action. Sending always asks first.</summary>
+    /// <summary>The primary action. Sending mail and probing a server always ask first.</summary>
     public async void Start()
     {
         if (!workspace.CanRun(tool)) return;
         if (tool == Tool.Send && !await window.Confirm("Send this test message?", $"One message will be sent to {Inputs.Recipient.Trim()} through {Inputs.Host.Trim()}.", "Send")) return;
+        if (tool == Tool.Probe && !await window.Confirm("Are you allowed to test this server?", $"These checks can look like an attack to {Inputs.Host.Trim()}. Only continue if you run it or have permission.", "Yes, run the checks")) return;
         await workspace.Run(tool);
     }
 
     public async void ChooseFile()
     {
-        if (await window.OpenFile([".eml", ".txt", "*"]) is { } path) UseFile(path);
+        if (await window.OpenFile(tool == Tool.Reports ? [".xml", ".gz", ".zip", ".json", ".eml", "*"] : [".eml", ".msg", ".mbox", ".txt", "*"]) is { } path) UseFile(path);
     }
     private void UseFile(string path)
     {
-        Inputs.File = path;
+        if (tool == Tool.Reports) Inputs.Report = path; else Inputs.File = path;
         ShowTarget();
         Changed();
     }
@@ -124,7 +130,7 @@ internal sealed partial class ToolPage : Grid, IScreen
             var choose = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Content = Ui.Across(9, Ui.Icon("\uE8E5", 14), Ui.Line(Inputs.File is { } file ? Path.GetFileName(file) : "Choose or drop an .eml file", "Mono")),
+                Content = Ui.Across(9, Ui.Icon("\uE8E5", 14), Ui.Line(Inputs.FileFor(tool) is { } file ? Path.GetFileName(file) : tool switch { Tool.Reports => "Choose or drop a report", Tool.Compare => "Choose or drop the message as sent", _ => "Choose or drop an .eml or .msg file" }, "Mono")),
             };
             choose.Click += (_, _) => ChooseFile();
             AutomationProperties.SetName(choose, "Choose message");
@@ -135,7 +141,10 @@ internal sealed partial class ToolPage : Grid, IScreen
         {
             var (name, value, hint, set) = tool switch
             {
-                Tool.Smtp or Tool.Tls or Tool.Send => ("Server", Inputs.Host, "mail.example.com:25", (Action<string>)(v => Inputs.Host = v)),
+                Tool.Smtp or Tool.Tls or Tool.Send or Tool.Probe => ("Server", Inputs.Host, "mail.example.com:25", (Action<string>)(v => Inputs.Host = v)),
+                Tool.Reputation => ("IP address or domain", Inputs.Lookup, "192.0.2.20 or example.com", v => Inputs.Lookup = v),
+                Tool.Bounce => ("Error", Inputs.Failure, "550 5.7.26 …", v => Inputs.Failure = v),
+                Tool.Listen => ("Port", Inputs.Port, "2525", v => Inputs.Port = v),
                 Tool.Ptr => ("IP address", Inputs.Ip, "192.0.2.20", v => Inputs.Ip = v),
                 _ => ("Domain", Inputs.Domain, "example.com", v => Inputs.Domain = v),
             };
@@ -181,7 +190,7 @@ internal sealed partial class ToolPage : Grid, IScreen
     // MARK: Options
 
     private TextBox Option(string value, string hint, Action<string> set) => Ui.Field(value, hint, v => { set(v); Changed(); });
-    private (string, FrameworkElement) Selector() => ("DKIM selector", Option(Inputs.Selector, tool == Tool.Dkim ? "required" : "optional", v => Inputs.Selector = v));
+    private (string, FrameworkElement) Selector() => ("DKIM selector", Option(Inputs.Selector, tool == Tool.Dkim ? "empty tries common names" : "optional", v => Inputs.Selector = v));
     private (string, FrameworkElement) SendingIp() => ("Sending IP", Option(Inputs.Ip, tool is Tool.Domain or Tool.Spf ? "optional" : "required", v => Inputs.Ip = v));
     private (string, FrameworkElement) Ehlo() => ("EHLO name", Option(Inputs.Ehlo, Inputs.DefaultEhlo, v => Inputs.Ehlo = v));
     private (string, FrameworkElement) SecurityChoice()
@@ -229,7 +238,37 @@ internal sealed partial class ToolPage : Grid, IScreen
                 break;
             case Tool.Message:
                 (string, FrameworkElement) authenticate = ("Authenticate sender", Ui.Switch(Inputs.Authenticate, v => { Inputs.Authenticate = v; ShowOptions(); Changed(); }));
-                Add(Inputs.Authenticate ? [authenticate, .. Envelope()] : [authenticate]);
+                (string, FrameworkElement) keys = ("Look up DKIM keys", Ui.Switch(Inputs.CheckKeys, v => { Inputs.CheckKeys = v; Changed(); }));
+                Add(Inputs.Authenticate ? [authenticate, .. Envelope()] : [keys, authenticate]);
+                break;
+            case Tool.Mx:
+                Add(("Connect to servers", Ui.Switch(Inputs.Connect, v => { Inputs.Connect = v; Changed(); })));
+                break;
+            case Tool.Reputation:
+                Add(("Resolver", Option(Inputs.Resolver, "system", v => Inputs.Resolver = v)));
+                break;
+            case Tool.Compare:
+                Add(("Received copy", Ui.Button(Inputs.After is { } after ? Path.GetFileName(after) : "Choose…", "\uE8E5", async () =>
+                {
+                    if (await window.OpenFile([".eml", ".msg", ".txt", "*"]) is not { } path) return;
+                    Inputs.After = path;
+                    ShowOptions();
+                    Changed();
+                })));
+                break;
+            case Tool.Listen:
+                Add(("Behavior", Ui.Choice([.. Inputs.Behaviors.Select(b => b.Title)], Array.FindIndex(Inputs.Behaviors, b => b.Value == Inputs.Behavior), i => { Inputs.Behavior = Inputs.Behaviors[i].Value; Changed(); })),
+                    ("Offer sign-in", Ui.Switch(Inputs.SignIn, v => { Inputs.SignIn = v; Changed(); })));
+                break;
+            case Tool.Probe:
+                Add(("Its mail domain", Option(Inputs.Domain, "optional", v => Inputs.Domain = v)), ("Test mailbox", Option(Inputs.Mailbox, "optional, for the smuggling check", v => Inputs.Mailbox = v)),
+                    ("Outside address", Option(Inputs.RelayTo, "probe@example.net", v => Inputs.RelayTo = v)), SecurityChoice(), Ehlo());
+                break;
+            case Tool.Records:
+                Add(("Sending IPs", Option(Inputs.Senders, "192.0.2.1, 198.51.100.0/24", v => Inputs.Senders = v)), ("Mail services", Option(Inputs.Services, "_spf.google.com", v => Inputs.Services = v)),
+                    ("MX servers send", Ui.Switch(Inputs.UsesMx, v => { Inputs.UsesMx = v; Changed(); })),
+                    ("DMARC policy", Ui.Choice([.. Inputs.Policies.Select(p => p.Title)], Array.FindIndex(Inputs.Policies, p => p.Value == Inputs.Policy), i => { Inputs.Policy = Inputs.Policies[i].Value; Changed(); })),
+                    ("Send reports to", Option(Inputs.ReportTo, "optional", v => Inputs.ReportTo = v)), ("MTA-STS servers", Option(Inputs.PolicyHosts, "optional, mx.example.com", v => Inputs.PolicyHosts = v)));
                 break;
             case Tool.Send:
                 var body = Option(Inputs.Body, "", v => Inputs.Body = v.Replace("\r\n", "\n").Replace('\r', '\n'));
@@ -297,7 +336,10 @@ internal sealed partial class ToolPage : Grid, IScreen
     {
         if (workspace.Running == tool)
         {
-            results.Child = new ProgressBar { IsIndeterminate = true };
+            var progress = new ProgressBar { IsIndeterminate = true };
+            results.Child = tool == Tool.Listen
+                ? Ui.Stack(12, progress, Ui.Banner(InfoBarSeverity.Informational, "Waiting for mail", $"Send a message to 127.0.0.1 port {Inputs.Port.Trim()} without encryption. This stops after one message or five minutes."))
+                : progress;
         }
         else if (workspace.OutcomeOf(tool) is { Error: { } error })
         {

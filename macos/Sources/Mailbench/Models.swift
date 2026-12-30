@@ -83,6 +83,8 @@ struct Finding: Codable {
     let duration_ms: Int
 
     var title: String {
+        // Newer tests name themselves, so the app needs no list of them.
+        if !evidence["title"].text.isEmpty { return evidence["title"].text }
         switch test {
         case "mx": return "MX Records"
         case "ptr": return "Reverse DNS"
@@ -174,17 +176,30 @@ struct Profile: Decodable, Identifiable {
 
 enum Tool: String, CaseIterable, Identifiable {
     case domain, send, smtp, tls, spf, dkim, dmarc, dns, mx, ptr, message, history, profiles
+    case policies, reputation, reports, compare, bounce, scrub, listen, probe, records
     var id: Self { self }
 
     static let groups: [(title: String, tools: [Tool])] = [
-        ("Diagnose", [.domain, .message]),
-        ("Mail Server", [.smtp, .tls, .send]),
-        ("Authentication", [.spf, .dkim, .dmarc]),
+        ("Diagnose", [.domain, .policies, .reputation, .reports]),
+        ("Messages", [.message, .compare, .bounce, .scrub]),
+        ("Mail Server", [.smtp, .tls, .send, .listen, .probe]),
+        ("Authentication", [.spf, .dkim, .dmarc, .records]),
         ("DNS", [.dns, .mx, .ptr]),
         ("Library", [.history, .profiles]),
     ]
+    /// Command-1 to Command-9 stay on these tools as the sidebar grows.
+    static let shortcuts: [Tool] = [.domain, .message, .smtp, .tls, .send, .spf, .dkim, .dmarc, .dns]
     var title: String {
         switch self {
+        case .policies: return "Domain Policies"
+        case .reputation: return "Reputation"
+        case .reports: return "Report Reader"
+        case .compare: return "Compare Messages"
+        case .bounce: return "Bounce Explainer"
+        case .scrub: return "Share-Safe Copy"
+        case .listen: return "Test Server"
+        case .probe: return "Security Probe"
+        case .records: return "Record Builder"
         case .domain: return "Domain Check"
         case .send: return "Send Test Message"
         case .smtp: return "SMTP Session"
@@ -202,6 +217,15 @@ enum Tool: String, CaseIterable, Identifiable {
     }
     var symbol: String {
         switch self {
+        case .policies: return "building.columns"
+        case .reputation: return "hand.thumbsup"
+        case .reports: return "chart.bar.doc.horizontal"
+        case .compare: return "arrow.left.arrow.right"
+        case .bounce: return "arrow.uturn.left.circle"
+        case .scrub: return "eye.slash"
+        case .listen: return "antenna.radiowaves.left.and.right"
+        case .probe: return "ladybug"
+        case .records: return "hammer"
         case .domain: return "checklist"
         case .send: return "paperplane"
         case .smtp: return "server.rack"
@@ -219,6 +243,15 @@ enum Tool: String, CaseIterable, Identifiable {
     }
     var explanation: String {
         switch self {
+        case .policies: return "Checks MTA-STS, TLS reporting, DANE, BIMI and mail app setup."
+        case .reputation: return "Checks blocklists, ownership and domain age. Those services see what you look up."
+        case .reports: return "Reads DMARC and TLS reports: XML, JSON, zip, gzip, or the email they came in."
+        case .compare: return "Shows what a gateway or mailing list changed between two copies of a message."
+        case .bounce: return "Paste an error or bounce text. For a bounce saved as .eml, use the Message Inspector."
+        case .scrub: return "Replaces names, addresses, hosts and content so you can share a message’s structure."
+        case .listen: return "Receives one message on this Mac, then inspects it. Nothing is delivered."
+        case .probe: return "Checks a server you run for open relay and known SMTP attacks."
+        case .records: return "Writes records to paste into your DNS. Mailbench never changes DNS itself."
         case .domain: return "Checks MX, SPF, DKIM and DMARC together. Nothing is sent."
         case .send: return "Sends one message to the recipient. A message the server accepts can’t be recalled."
         case .smtp: return "Connects, negotiates TLS and lists the server’s capabilities. No message is sent."
@@ -229,7 +262,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .dns: return "Leave the resolver empty to use this Mac’s DNS settings."
         case .mx: return "Lists the servers that receive email for a domain, in order of preference."
         case .ptr: return "Finds the hostname for an IP address and confirms that it resolves back."
-        case .message: return "Drop an .eml file here, or choose one. The message stays on this Mac."
+        case .message: return "Explains the route, signatures and warning signs. The message stays on this Mac."
         case .history, .profiles: return ""
         }
     }

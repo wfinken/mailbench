@@ -7,10 +7,11 @@ public class Tests
     [Fact]
     public void RequiredFieldsGateEachTool()
     {
-        foreach (var tool in Enum.GetValues<Tool>()) Assert.Null(new Inputs().Arguments(tool));
+        // The test server only needs its port, which has a default.
+        foreach (var tool in Enum.GetValues<Tool>().Where(t => t != Tool.Listen)) Assert.Null(new Inputs().Arguments(tool));
         var inputs = new Inputs { Domain = " example.com " };
         Assert.Equal(["check", "example.com"], inputs.Arguments(Tool.Domain)!);
-        Assert.Null(inputs.Arguments(Tool.Dkim));
+        Assert.Equal(["dkim", "discover", "example.com"], inputs.Arguments(Tool.Dkim)!);
         inputs.Selector = "s1";
         Assert.Equal(["dkim", "check", "example.com", "--selector", "s1"], inputs.Arguments(Tool.Dkim)!);
         inputs.FromMessage = true;
@@ -37,6 +38,31 @@ public class Tests
         inputs.Swaks = true;
         Assert.False(inputs.UsesPassword);
         Assert.DoesNotContain("--username", inputs.Arguments(Tool.Send)!);
+    }
+    [Fact]
+    public void NewToolsBuildTheirCommands()
+    {
+        var inputs = new Inputs();
+        Assert.Equal(["listen", "--bind", "2525", "--behavior", "accept", "--count", "1", "--for", "300"], inputs.Arguments(Tool.Listen)!);
+        inputs.Port = "70000";
+        Assert.Null(inputs.Arguments(Tool.Listen));
+        (inputs.Domain, inputs.Senders, inputs.UsesMx) = ("example.com", "192.0.2.1, 192.0.2.2", false);
+        Assert.Equal(["records", "example.com", "--ip", "192.0.2.1", "--ip", "192.0.2.2", "--policy", "none"], inputs.Arguments(Tool.Records)!);
+        inputs.File = "a.eml";
+        Assert.Null(inputs.Arguments(Tool.Compare));
+        inputs.After = "b.eml";
+        Assert.Equal(["message", "compare", "a.eml", "b.eml"], inputs.Arguments(Tool.Compare)!);
+        inputs.CheckKeys = false;
+        Assert.Equal(["message", "analyze", "a.eml", "--offline"], inputs.Arguments(Tool.Message)!);
+        Assert.Null(inputs.Arguments(Tool.Reports));
+    }
+    [Fact]
+    public void DrawsTestsItHasNeverSeen()
+    {
+        var finding = JsonSerializer.Deserialize<Finding>("""{"test":"new","target":"x","status":"PASS","summary":"","evidence":{"title":"New Test","facts":[{"label":"A","value":"1"}],"rows":[{"tag":"ok","value":"v","detail":"d"}]},"next_steps":[],"duration_ms":0}""")!;
+        Assert.Equal("New Test", finding.Title);
+        Assert.Equal(("A", "1"), Facts.Details(finding).Single());
+        Assert.Equal(new RecordRow("ok", "v", "d"), Facts.Records(finding).Single());
     }
     [Fact]
     public void DecodesAndSummarizesSessions()
