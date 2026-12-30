@@ -4,7 +4,18 @@ A local-first email infrastructure diagnostic workbench: Rust engine and CLI, wi
 
 **Status: tested initial MVP implementation; the full PRD roadmap is not complete.** [Builds and automated tests pass](docs/VALIDATION.md) on Ubuntu 22.04/24.04, macOS 26 and Windows Server 2025. Consult [implementation status](docs/IMPLEMENTATION.md) for remaining requirements. There is no telemetry, cloud backend, or automatic report upload.
 
-## Downloads
+## Install
+
+With [Homebrew](https://brew.sh), on macOS or Linux (Intel/AMD or ARM):
+
+```sh
+brew install wfinken/tap/mailtoolkit
+mailbench check example.com
+```
+
+This installs the command-line tool, `mailbench`. `brew upgrade mailtoolkit` updates it. The same files are on the [releases page](https://github.com/wfinken/mailtoolkit/releases). The desktop apps aren't in Homebrew yet; get those below.
+
+## Development builds
 
 Download development builds from the artifacts section of the newest passing [CI run on `main`](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess):
 
@@ -55,6 +66,24 @@ open dist/Mailbench.app
 ```
 
 The app bundle contains the Rust engine. For development, `swift run --package-path macos` also works after selecting the engine binary in Settings. The build script signs locally, without notarization. Public distribution requires an Apple signing identity and notarization. Successful CI runs also provide an Apple Silicon (arm64) macOS app ZIP artifact. Intel Mac users can build the app locally with the same script.
+
+## Release
+
+Pushing a version tag publishes the CLI. [`release.yml`](.github/workflows/release.yml) does the rest:
+
+```mermaid
+flowchart LR
+  tag[Push tag vX.Y.Z] --> build[Build and test<br/>macOS and Linux] --> brew[Trial install<br/>with Homebrew] --> release[GitHub release] --> tap[Update<br/>wfinken/homebrew-tap]
+```
+
+1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
+2. Tag that commit on `main` with the same version and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+
+The workflow stops before publishing if the tag and `Cargo.toml` disagree. If only the last step fails, re-run the failed job.
+
+It needs one repository secret, `HOMEBREW_TAP_DEPLOY_KEY`: the private half of an SSH deploy key with write access to `wfinken/homebrew-tap`. The formula in the tap is generated, so change [`homebrew-formula.sh`](scripts/homebrew-formula.sh) instead of editing it there.
+
+Pull requests that change the packaging build and trial-install the same files without publishing.
 
 ## Common workflows
 
