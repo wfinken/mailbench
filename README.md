@@ -2,15 +2,16 @@
 
 A local-first email infrastructure diagnostic workbench: Rust engine and CLI, with a native SwiftUI macOS interface. Mailbench is the PRD working name and executable; MailToolkit is the repository.
 
-**Status: tested initial MVP implementation; the full PRD roadmap is not complete.** [Builds and automated tests pass](docs/VALIDATION.md) on Ubuntu 22.04/24.04 and macOS 14. Consult [implementation status](docs/IMPLEMENTATION.md) for remaining requirements. There is no telemetry, cloud backend, or automatic report upload.
+**Status: tested initial MVP implementation; the full PRD roadmap is not complete.** [Builds and automated tests pass](docs/VALIDATION.md) on Ubuntu 22.04/24.04, macOS 15 and Windows Server 2025. Consult [implementation status](docs/IMPLEMENTATION.md) for remaining requirements. There is no telemetry, cloud backend, or automatic report upload.
 
 ## Downloads
 
-Download development builds from the artifacts section of the [verified CI run](https://github.com/wfinken/mailtoolkit/actions/runs/34416816972):
+Download development builds from the artifacts section of the newest passing [CI run on `main`](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess):
 
 - `Mailbench-macos-app`: Apple Silicon app ZIP (macOS 14+).
-- `mailbench-macos-14`: standalone Apple Silicon CLI.
+- `mailbench-macos-15`: standalone Apple Silicon CLI.
 - `mailbench-ubuntu-22.04` and `mailbench-ubuntu-24.04`: x86_64 Linux CLIs.
+- `mailbench-windows-2025`: x86_64 Windows CLI (`mailbench.exe`).
 
 GitHub may require sign-in to download artifacts. CLI files extracted from Actions archives may need `chmod +x mailbench`. These are development artifacts; the app is locally signed, not Developer ID signed or notarized.
 
@@ -26,7 +27,9 @@ mkdir -p ~/.local/bin
 install -m 755 target/release/mailbench ~/.local/bin/mailbench
 ```
 
-Ensure `~/.local/bin` exists and is on PATH. The CLI runs independently of the macOS app. Swaks is optional; native SMTP sending does not need it. RHEL/Rocky/Alma and CentOS Stream builds are provisional and not covered by CI. No Windows support is claimed.
+Ensure `~/.local/bin` exists and is on PATH. The CLI runs independently of the macOS app. Swaks is optional; native SMTP sending does not need it. RHEL/Rocky/Alma and CentOS Stream builds are provisional and not covered by CI.
+
+On Windows, install Rust with the Visual Studio C++ build tools, run the same `cargo build` command, and use `target\release\mailbench.exe`. Only the CLI runs on Windows; there is no Windows app yet.
 
 On macOS 14+, install Xcode command-line tools and Rust, then:
 
@@ -86,7 +89,7 @@ mailbench config validate
 mailbench doctor
 ```
 
-Both interfaces use `MAILBENCH_CONFIG_DIR`, then `$XDG_CONFIG_HOME/mailbench`, then `~/.config/mailbench`. History is opt-in, written with private file permissions on Unix, and retains raw customer infrastructure data until deleted. Profiles use TOML with secret environment-variable references; they reject unknown fields such as plaintext passwords. Sending from profiles and retention policies are follow-up work.
+Both interfaces use `MAILBENCH_CONFIG_DIR`, then `$XDG_CONFIG_HOME/mailbench`, then `~/.config/mailbench` (`%APPDATA%\Mailbench` on Windows). History is opt-in, written with private file permissions on Unix and the folder's own permissions on Windows, and retains raw customer infrastructure data until deleted. Profiles use TOML with secret environment-variable references; they reject unknown fields such as plaintext passwords. Sending from profiles and retention policies are follow-up work.
 
 ## Machine-readable contract
 

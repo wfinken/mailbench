@@ -9,8 +9,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, macos-14]
+        os: [ubuntu-22.04, ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BINARY: target/release/mailbench${{ startsWith(matrix.os, 'windows') && '.exe' || '' }}
+      PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -32,14 +38,14 @@ jobs:
       - run: cargo test --locked --workspace
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo build --locked --release -p mailbench
-      - run: python3 tests/cli_smoke.py target/release/mailbench
-      - run: python3 tests/smtp_integration.py target/release/mailbench
+      - run: python3 tests/cli_smoke.py "$BINARY"
+      - run: python3 tests/smtp_integration.py "$BINARY"
       - uses: actions/upload-artifact@v4
         with:
           name: mailbench-${{ matrix.os }}
-          path: target/release/mailbench
+          path: ${{ env.BINARY }}
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: swift build --package-path macos
