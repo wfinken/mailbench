@@ -1,6 +1,6 @@
 # MailToolkit / Mailbench
 
-A local-first email infrastructure diagnostic workbench: Rust engine and CLI, with a native SwiftUI macOS interface. Mailbench is the PRD working name and executable; MailToolkit is the repository.
+A local-first email infrastructure diagnostic workbench: Rust engine and CLI, with native apps for macOS (SwiftUI) and Windows (WinUI 3). Mailbench is the PRD working name and executable; MailToolkit is the repository.
 
 **Status: tested initial MVP implementation; the full PRD roadmap is not complete.** [Builds and automated tests pass](docs/VALIDATION.md) on Ubuntu 22.04/24.04, macOS 15 and Windows Server 2025. Consult [implementation status](docs/IMPLEMENTATION.md) for remaining requirements. There is no telemetry, cloud backend, or automatic report upload.
 
@@ -12,6 +12,8 @@ Download development builds from the artifacts section of the newest passing [CI
 - `mailbench-macos-15`: standalone Apple Silicon CLI.
 - `mailbench-ubuntu-22.04` and `mailbench-ubuntu-24.04`: x86_64 Linux CLIs.
 - `mailbench-windows-2025`: x86_64 Windows CLI (`mailbench.exe`).
+
+The Windows app, `Mailbench-windows-app`, comes from the newest passing [Windows app run](https://github.com/wfinken/mailtoolkit/actions/workflows/windows-app.yml?query=is%3Asuccess) (64-bit Intel/AMD). Unzip it and open `Mailbench.exe`. It isn't signed, so Windows may warn you the first time.
 
 GitHub may require sign-in to download artifacts. CLI files extracted from Actions archives may need `chmod +x mailbench`. These are development artifacts; the app is locally signed, not Developer ID signed or notarized.
 
@@ -29,7 +31,21 @@ install -m 755 target/release/mailbench ~/.local/bin/mailbench
 
 Ensure `~/.local/bin` exists and is on PATH. The CLI runs independently of the macOS app. Swaks is optional; native SMTP sending does not need it. RHEL/Rocky/Alma and CentOS Stream builds are provisional and not covered by CI.
 
-On Windows, install Rust with the Visual Studio C++ build tools, run the same `cargo build` command, and use `target\release\mailbench.exe`. Only the CLI runs on Windows; there is no Windows app yet.
+On Windows, install Rust with the Visual Studio C++ build tools, run the same `cargo build` command, and use `target\release\mailbench.exe`.
+
+To build the Windows app, also install the .NET 10 SDK, then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+dist\Mailbench\Mailbench.exe
+```
+
+The app folder contains the engine, .NET and the Windows App SDK, so nothing else needs installing. The app can't be built on a Mac, but its code can be checked and its logic tested there:
+
+```sh
+dotnet build windows/Mailbench -c Release -t:Typecheck
+dotnet test windows/Mailbench.Tests
+```
 
 On macOS 14+, install Xcode command-line tools and Rust, then:
 
@@ -89,7 +105,7 @@ mailbench config validate
 mailbench doctor
 ```
 
-Both interfaces use `MAILBENCH_CONFIG_DIR`, then `$XDG_CONFIG_HOME/mailbench`, then `~/.config/mailbench` (`%APPDATA%\Mailbench` on Windows). History is opt-in, written with private file permissions on Unix and the folder's own permissions on Windows, and retains raw customer infrastructure data until deleted. Profiles use TOML with secret environment-variable references; they reject unknown fields such as plaintext passwords. Sending from profiles and retention policies are follow-up work.
+The CLI and both apps use `MAILBENCH_CONFIG_DIR`, then `$XDG_CONFIG_HOME/mailbench`, then `~/.config/mailbench` (`%APPDATA%\Mailbench` on Windows). History is opt-in, written with private file permissions on Unix and the folder's own permissions on Windows, and retains raw customer infrastructure data until deleted. Profiles use TOML with secret environment-variable references; they reject unknown fields such as plaintext passwords. Sending from profiles and retention policies are follow-up work.
 
 ## Machine-readable contract
 
@@ -102,6 +118,7 @@ Exit codes: 0 no warning/failure/error; 1 failed assertion; 2 warning; 3 argumen
 - `crates/mailbench-core`: typed result contract, DNS, authentication, SMTP/TLS, message parsing/building, Swaks, local storage.
 - `crates/mailbench-cli`: CLI orchestration and JSON interface.
 - `macos`: SwiftUI app: target bar, options, results with inspector, transcript and JSON views, history, profiles, Settings, menu commands, Keychain integration. `scripts/make-icon.swift` regenerates its icon.
+- `windows`: WinUI 3 app with the same tools, built in C#. `Mailbench.Core` holds its logic, `Mailbench` its screens, and `ui-tests` the script that drives and photographs it in CI. SMTP passwords go in Windows Credential Manager.
 - `docs/PRD.md`: original supplied PRD, preserved verbatim.
 - `docs/IMPLEMENTATION.md`: scope, validation status, and outstanding requirements.
 
