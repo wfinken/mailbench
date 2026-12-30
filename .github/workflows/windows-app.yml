@@ -1,0 +1,27 @@
+name: Windows app
+on:
+  push:
+    paths: [windows/**, crates/**, Cargo.lock, .github/workflows/windows-app.yml]
+permissions:
+  contents: read
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish windows/Mailbench -c Release -o dist/Mailbench
+      - name: Photograph the app
+        shell: powershell
+        run: windows/ui-tests/screens.ps1 -App dist/Mailbench/Mailbench.exe -Output dist/screens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Mailbench-windows-screens
+          path: dist/screens
