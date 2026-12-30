@@ -2,6 +2,8 @@ use crate::{Finding, Status};
 use anyhow::{Context, Result};
 use hickory_resolver::{
     config::{NameServerConfig, Protocol, ResolverConfig, ResolverOpts},
+    error::{ResolveError, ResolveErrorKind},
+    proto::op::ResponseCode,
     proto::rr::{RData, RecordType},
     TokioAsyncResolver,
 };
@@ -10,6 +12,41 @@ use std::{
     net::{IpAddr, SocketAddr},
     time::{Duration, Instant},
 };
+
+/// A definitive negative DNS answer, as opposed to a transport or server failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Negative {
+    /// NXDOMAIN: the name does not exist for any record type.
+    NoSuchName,
+    /// NODATA: the name exists, but not with the requested type.
+    NoData,
+}
+impl Negative {
+    pub fn of(error: &ResolveError) -> Option<Self> {
+        match error.kind() {
+            ResolveErrorKind::NoRecordsFound { response_code, .. } => match *response_code {
+                ResponseCode::NXDomain => Some(Self::NoSuchName),
+                ResponseCode::NoError => Some(Self::NoData),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    pub fn from_error(error: &anyhow::Error) -> Option<Self> {
+        error.downcast_ref::<ResolveError>().and_then(Self::of)
+    }
+    pub fn evidence(self) -> serde_json::Value {
+        json!({"records": [], "answer": match self { Self::NoSuchName => "NXDOMAIN", Self::NoData => "NODATA" }})
+    }
+}
+/// Diagnostics always query the exact name given; the system search list must never be appended.
+pub fn absolute(name: &str) -> String {
+    if name.is_empty() || name.ends_with('.') || name.parse::<IpAddr>().is_ok() {
+        name.into()
+    } else {
+        format!("{name}.")
+    }
+}
 
 #[derive(Clone)]
 pub struct Dns {
@@ -48,7 +85,7 @@ impl Dns {
     pub async fn txt(&self, name: &str) -> Result<Vec<String>> {
         Ok(self
             .resolver
-            .txt_lookup(name)
+            .txt_lookup(absolute(name))
             .await?
             .iter()
             .map(|r| {
@@ -66,24 +103,55 @@ impl Dns {
         let lookup_name = if kind == RecordType::PTR {
             match name.parse::<IpAddr>() {
                 Ok(ip) => reverse_name(ip),
-                Err(_) => name.into(),
+                Err(_) => absolute(name),
             }
         } else {
-            name.into()
+            absolute(name)
         };
         match self.resolver.lookup(lookup_name, kind).await {
             Ok(answer) => {
                 let rows: Vec<_> = answer.record_iter().map(|r| json!({"name": r.name().to_utf8(), "type": r.record_type().to_string(), "ttl": r.ttl(), "value": r.data().map(ToString::to_string)})).collect();
                 Finding::new("dns", name, if rows.is_empty() {Status::Warn} else {Status::Pass}, format!("{} {} record(s)", rows.len(), kind), json!({"records": rows, "resolver": self.label, "dnssec": "not independently validated", "authoritative": null})).timed(start)
             }
-            Err(e) => Finding::error("dns", name, e).timed(start),
+            Err(e) => match Negative::of(&e) {
+                Some(negative) => {
+                    let mut evidence = negative.evidence();
+                    evidence["resolver"] = json!(self.label);
+                    let summary = match negative {
+                        Negative::NoSuchName => format!("{name} does not exist (NXDOMAIN)"),
+                        Negative::NoData => format!("No {kind} records published"),
+                    };
+                    Finding::new("dns", name, Status::Warn, summary, evidence).timed(start)
+                }
+                None => Finding::error("dns", name, e).timed(start),
+            },
         }
     }
     pub async fn mx(&self, name: &str) -> Finding {
         let start = Instant::now();
-        let answer = match self.resolver.mx_lookup(name).await {
+        let answer = match self.resolver.mx_lookup(absolute(name)).await {
             Ok(a) => a,
-            Err(e) => return Finding::error("mx", name, e).timed(start),
+            Err(e) => {
+                return match Negative::of(&e) {
+                    Some(n @ Negative::NoSuchName) => Finding::new(
+                        "mx",
+                        name,
+                        Status::Fail,
+                        "Domain does not exist (NXDOMAIN)",
+                        n.evidence(),
+                    ),
+                    Some(n @ Negative::NoData) => Finding::new(
+                        "mx",
+                        name,
+                        Status::Warn,
+                        "No MX records; senders fall back to the domain's A/AAAA address",
+                        n.evidence(),
+                    )
+                    .advice("This is normal for a mail server hostname. Publish MX records if this domain should receive email."),
+                    None => Finding::error("mx", name, e),
+                }
+                .timed(start)
+            }
         };
         let mut mx: Vec<_> = answer.iter().collect();
         mx.sort_by_key(|r| r.preference());
@@ -128,10 +196,7 @@ impl Dns {
             "mx",
             name,
             status,
-            format!(
-                "{} MX target(s); SMTP probing is a separate explicit operation",
-                rows.len()
-            ),
+            format!("{} MX target(s); SMTP not probed", rows.len()),
             json!({"records":rows}),
         )
         .timed(start)
@@ -141,7 +206,20 @@ impl Dns {
         let target = ip.to_string();
         let names = match self.resolver.reverse_lookup(ip).await {
             Ok(a) => a,
-            Err(e) => return Finding::error("ptr", &target, e).timed(start),
+            Err(e) => {
+                return match Negative::of(&e) {
+                    Some(n) => Finding::new(
+                        "ptr",
+                        &target,
+                        Status::Fail,
+                        "No reverse DNS (PTR) record published",
+                        n.evidence(),
+                    )
+                    .advice("Ask the owner of this IP address to publish a PTR record. Many receivers reject mail without one."),
+                    None => Finding::error("ptr", &target, e),
+                }
+                .timed(start)
+            }
         };
         let mut rows = vec![];
         let mut confirmed = false;
@@ -195,6 +273,34 @@ pub fn reverse_name(ip: IpAddr) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn queries_never_use_the_search_list() {
+        assert_eq!(absolute("mail.example.com"), "mail.example.com.");
+        assert_eq!(absolute("mail.example.com."), "mail.example.com.");
+        assert_eq!(absolute("192.0.2.1"), "192.0.2.1");
+    }
+    #[test]
+    fn separates_negative_answers_from_failures() {
+        let error = |response_code| {
+            ResolveError::from(ResolveErrorKind::NoRecordsFound {
+                query: Box::default(),
+                soa: None,
+                negative_ttl: None,
+                response_code,
+                trusted: true,
+            })
+        };
+        assert_eq!(
+            Negative::of(&error(ResponseCode::NXDomain)),
+            Some(Negative::NoSuchName)
+        );
+        assert_eq!(
+            Negative::from_error(&error(ResponseCode::NoError).into()),
+            Some(Negative::NoData)
+        );
+        assert_eq!(Negative::of(&error(ResponseCode::ServFail)), None);
+        assert_eq!(Negative::of(&ResolveErrorKind::Timeout.into()), None);
+    }
     #[test]
     fn reverses_both_families() {
         assert_eq!(

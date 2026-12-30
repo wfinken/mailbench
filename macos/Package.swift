@@ -4,5 +4,8 @@ let package = Package(
     name: "Mailbench",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "Mailbench", targets: ["Mailbench"])],
-    targets: [.executableTarget(name: "Mailbench", path: "Sources/Mailbench")]
+    targets: [
+        .executableTarget(name: "Mailbench", path: "Sources/Mailbench"),
+        .testTarget(name: "MailbenchTests", dependencies: ["Mailbench"], path: "Tests/MailbenchTests"),
+    ]
 )

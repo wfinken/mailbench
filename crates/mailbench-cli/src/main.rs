@@ -437,8 +437,11 @@ async fn execute(cli: &Cli) -> Result<Session> {
                 let (id, raw) =
                     message::build(&s.from, &s.to, &s.subject, &s.body, s.html, &s.header)?;
                 if s.dry_run {
-                    vec![info(
+                    vec![Finding::new(
                         "message.build",
+                        "local",
+                        Status::Info,
+                        "Message built; nothing was sent",
                         json!({"trace_id":id,"message":String::from_utf8_lossy(&raw)}),
                     )]
                 } else {
@@ -527,7 +530,7 @@ async fn execute(cli: &Cli) -> Result<Session> {
                     "dkim.dns",
                     domain,
                     Status::Skip,
-                    "Supply --selector to test DKIM DNS",
+                    "Not checked; a DKIM selector is required",
                     json!({}),
                 ));
             }
@@ -566,7 +569,13 @@ async fn execute(cli: &Cli) -> Result<Session> {
                 options.timeout_secs = cli.timeout;
                 fs.push(smtp::run(&options, None).await);
             }
-            fs.push(Finding::new("delivery",domain,Status::Skip,"Environment check sends no email. Use send and analyze the sink copy to verify delivery.",json!({})));
+            fs.push(Finding::new(
+                "delivery",
+                domain,
+                Status::Skip,
+                "Not tested; a domain check never sends email",
+                json!({}),
+            ));
             fs
         }
         Cmd::Profile { command } => match command {
@@ -649,7 +658,10 @@ async fn execute(cli: &Cli) -> Result<Session> {
                             } else {
                                 Status::Warn
                             },
-                            String::from_utf8_lossy(&out.stdout),
+                            String::from_utf8_lossy(&out.stdout)
+                                .lines()
+                                .next()
+                                .unwrap_or_default(),
                             json!({"optional":true}),
                         ),
                         _ => Finding::new(

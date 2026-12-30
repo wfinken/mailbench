@@ -38,18 +38,22 @@ jobs:
         with:
           name: mailbench-${{ matrix.os }}
           path: target/release/mailbench
-      - name: Package macOS app
-        if: runner.os == 'macOS'
-        run: |
-          bash scripts/build-macos.sh
-          ditto -c -k --sequesterRsrc --keepParent dist/Mailbench.app dist/Mailbench-macos.zip
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'macOS'
-        with:
-          name: Mailbench-macos-app
-          path: dist/Mailbench-macos.zip
   macos:
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - run: swift build --package-path macos
+      - run: swift test --package-path macos
+  package-macos:
+    # The app takes its appearance from the SDK it is built with, so package it on a current one.
+    needs: [rust, macos]
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash scripts/build-macos.sh
+      - run: ditto -c -k --sequesterRsrc --keepParent dist/Mailbench.app dist/Mailbench-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mailbench-macos-app
+          path: dist/Mailbench-macos.zip

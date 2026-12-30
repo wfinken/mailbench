@@ -1,5 +1,8 @@
 //! DNS policy inspection and independent authentication. Receiver headers are never trusted as proof.
-use crate::{dns::Dns, Finding, Status};
+use crate::{
+    dns::{Dns, Negative},
+    Finding, Status,
+};
 use anyhow::{anyhow, bail, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use mail_auth::{common::parse::TxtRecordParser, spf::Spf};
@@ -42,12 +45,35 @@ fn fail(
     Finding::new(test, domain, Status::Fail, error.to_string(), raw)
         .advice("Compare the published DNS record with the intended configuration.")
 }
+fn missing(
+    test: &str,
+    target: &str,
+    summary: impl Into<String>,
+    evidence: serde_json::Value,
+    advice: &str,
+) -> Finding {
+    Finding::new(test, target, Status::Fail, summary, evidence).advice(advice)
+}
+const SPF_ADVICE: &str =
+    "Publish a TXT record starting with v=spf1 that lists the servers allowed to send for this domain.";
 pub async fn dkim_key(dns: &Dns, domain: &str, selector: &str) -> Finding {
     let start = Instant::now();
     let name = format!("{selector}._domainkey.{domain}");
     let records = match dns.txt(&name).await {
         Ok(r) => r,
-        Err(e) => return Finding::error("dkim.dns", &name, e).timed(start),
+        Err(e) => {
+            return match Negative::from_error(&e) {
+                Some(n) => missing(
+                    "dkim.dns",
+                    &name,
+                    format!("No DKIM key published for selector {selector}"),
+                    n.evidence(),
+                    "Check the selector name. It is the s= value in the DKIM-Signature header of a message this domain sent.",
+                ),
+                None => Finding::error("dkim.dns", &name, e),
+            }
+            .timed(start)
+        }
     };
     let raw = json!({"records":records});
     if records.len() != 1 {
@@ -109,30 +135,86 @@ pub fn validate_dkim_key(record: &str) -> Result<(String, usize)> {
         _ => bail!("Unsupported DKIM key type: {kind}"),
     }
 }
+/// The queried domain followed by its parents, stopping before a bare top-level label.
+fn policy_domains(domain: &str) -> Vec<&str> {
+    let mut names = vec![];
+    let mut rest = domain.trim_end_matches('.');
+    loop {
+        names.push(rest);
+        match rest.split_once('.') {
+            Some((_, parent)) if parent.contains('.') && names.len() < 8 => rest = parent,
+            _ => return names,
+        }
+    }
+}
 pub async fn dmarc_record(dns: &Dns, domain: &str) -> Finding {
     let start = Instant::now();
-    let name = format!("_dmarc.{domain}");
-    let records = match dns.txt(&name).await {
-        Ok(r) => r,
-        Err(e) => return Finding::error("dmarc.dns", domain, e).timed(start),
-    };
-    let candidates: Vec<_> = records
-        .iter()
-        .filter(|r| r.starts_with("v=DMARC1;"))
-        .collect();
+    for owner in policy_domains(domain) {
+        let records = match dns.txt(&format!("_dmarc.{owner}")).await {
+            Ok(r) => r,
+            Err(e) if Negative::from_error(&e).is_some() => continue,
+            Err(e) => return Finding::error("dmarc.dns", domain, e).timed(start),
+        };
+        let candidates: Vec<_> = records
+            .iter()
+            .filter(|r| r.starts_with("v=DMARC1;"))
+            .collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        return dmarc_policy(domain, owner, &records, &candidates).timed(start);
+    }
+    missing(
+        "dmarc.dns",
+        domain,
+        "No DMARC policy published for this domain or its parents",
+        json!({"records":[]}),
+        "Publish a TXT record at _dmarc under this domain, starting with v=DMARC1; p=none to collect reports first.",
+    )
+    .timed(start)
+}
+fn dmarc_policy(domain: &str, owner: &str, records: &[String], candidates: &[&String]) -> Finding {
     if candidates.len() != 1 {
         return fail(
             "dmarc.dns",
             domain,
             "Expected exactly one DMARC policy",
-            json!({"records":records}),
-        )
-        .timed(start);
+            json!({"records":records,"policy_domain":owner}),
+        );
     }
-    match validate_dmarc(candidates[0]) {
-        Ok(t)=>Finding::new("dmarc.dns",domain,if t["p"]=="none" {Status::Warn} else {Status::Pass},format!("Published DMARC policy: {}. Message alignment requires independent evaluation.",t["p"]),json!({"records":records,"tags":t,"scope":"exact queried domain; inherited policy is evaluated by dmarc evaluate"})).timed(start),
-        Err(e)=>fail("dmarc.dns",domain,e,json!({"records":records})).timed(start)
-    }
+    let tags = match validate_dmarc(candidates[0]) {
+        Ok(t) => t,
+        Err(e) => {
+            return fail(
+                "dmarc.dns",
+                domain,
+                e,
+                json!({"records":records,"policy_domain":owner}),
+            )
+        }
+    };
+    let inherited = owner != domain.trim_end_matches('.');
+    let policy = tags
+        .get("sp")
+        .filter(|_| inherited)
+        .unwrap_or(&tags["p"])
+        .clone();
+    let source = if inherited {
+        format!(" (inherited from {owner})")
+    } else {
+        String::new()
+    };
+    Finding::new(
+        "dmarc.dns",
+        domain,
+        if policy == "none" {
+            Status::Warn
+        } else {
+            Status::Pass
+        },
+        format!("Published DMARC policy: {policy}{source}. Message alignment requires independent evaluation."),
+        json!({"records":records,"record":candidates[0],"tags":tags,"policy":policy,"policy_domain":owner,"inherited":inherited}),
+    )
 }
 pub fn validate_dmarc(record: &str) -> Result<BTreeMap<String, String>> {
     if !record.starts_with("v=DMARC1;") {
@@ -237,12 +319,34 @@ pub async fn spf_record(dns: &Dns, domain: &str) -> Finding {
     let start = Instant::now();
     let records = match dns.txt(domain).await {
         Ok(r) => r,
-        Err(e) => return Finding::error("spf.dns", domain, e).timed(start),
+        Err(e) => {
+            return match Negative::from_error(&e) {
+                Some(n) => missing(
+                    "spf.dns",
+                    domain,
+                    "No SPF record published",
+                    n.evidence(),
+                    SPF_ADVICE,
+                ),
+                None => Finding::error("spf.dns", domain, e),
+            }
+            .timed(start)
+        }
     };
     let spf: Vec<_> = records
         .iter()
         .filter(|s| s.split_whitespace().next() == Some("v=spf1"))
         .collect();
+    if spf.is_empty() {
+        return missing(
+            "spf.dns",
+            domain,
+            "No SPF record published",
+            json!({"records":records}),
+            SPF_ADVICE,
+        )
+        .timed(start);
+    }
     if spf.len() != 1 {
         return fail(
             "spf.dns",
@@ -268,7 +372,7 @@ pub async fn spf_record(dns: &Dns, domain: &str) -> Finding {
             )
         })
         .count();
-    Finding::new("spf.dns",domain,Status::Pass,"SPF syntax is valid; use spf test with a sending IP for authorization evaluation",json!({"records":records,"terms":terms,"top_level_dns_terms":lookups,"evaluation":"not performed"})).timed(start)
+    Finding::new("spf.dns",domain,Status::Pass,"SPF syntax is valid; authorization requires a sending IP",json!({"records":records,"record":spf[0],"terms":terms,"top_level_dns_terms":lookups,"evaluation":"not performed"})).timed(start)
 }
 fn spf_status(r: SpfResult) -> Status {
     match r {
@@ -399,6 +503,23 @@ mod tests {
         assert!(validate_dmarc("v=DMARC1;p=reject;p=none").is_err());
         assert!(validate_dmarc("v=DMARC1;p=reject;pct=101").is_err());
         assert!(validate_dmarc("v=DMARC1;p=reject;adkim=s;rua=mailto:reports@example.com").is_ok());
+    }
+    #[test]
+    fn subdomains_inherit_dmarc_policy() {
+        assert_eq!(
+            policy_domains("a.mail.example.com."),
+            ["a.mail.example.com", "mail.example.com", "example.com"]
+        );
+        assert_eq!(policy_domains("example.com"), ["example.com"]);
+        let records = vec!["v=DMARC1; p=reject; sp=none".to_string()];
+        let candidates: Vec<_> = records.iter().collect();
+        let own = dmarc_policy("example.com", "example.com", &records, &candidates);
+        assert_eq!(own.status, Status::Pass);
+        assert_eq!(own.evidence["policy"], "reject");
+        let child = dmarc_policy("mail.example.com", "example.com", &records, &candidates);
+        assert_eq!(child.status, Status::Warn);
+        assert_eq!(child.evidence["policy"], "none");
+        assert_eq!(child.evidence["inherited"], true);
     }
     #[test]
     fn validates_spf_syntax() {
