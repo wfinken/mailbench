@@ -1,7 +1,7 @@
 name: Windows app
 on:
   push:
-    paths: [windows/**, crates/**, Cargo.lock, .github/workflows/windows-app.yml]
+    paths: [windows/**, scripts/build-windows.ps1, crates/**, Cargo.lock, .github/workflows/windows-app.yml]
 permissions:
   contents: read
 concurrency:
@@ -16,8 +16,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/build-windows.ps1
+        shell: pwsh
       - run: dotnet test windows/Mailbench.Tests
-      - run: dotnet publish windows/Mailbench -c Release -o dist/Mailbench
+        env:
+          MAILBENCH_ENGINE: ${{ github.workspace }}\target\release\mailbench.exe
       - name: Photograph the app
         shell: powershell
         run: windows/ui-tests/screens.ps1 -App dist/Mailbench/Mailbench.exe -Output dist/screens
@@ -26,3 +31,7 @@ jobs:
         with:
           name: Mailbench-windows-screens
           path: dist/screens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mailbench-windows-app
+          path: dist/Mailbench

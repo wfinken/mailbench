@@ -1,6 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace Mailbench;
 
@@ -18,12 +16,7 @@ public sealed partial class App : Application
     {
         try
         {
-            window = new Window
-            {
-                Title = "Mailbench",
-                SystemBackdrop = new MicaBackdrop(),
-                Content = new Button { Content = "Hello from WinUI 3", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-            };
+            window = new MainWindow();
             window.Activate();
         }
         catch (Exception e)

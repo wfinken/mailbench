@@ -1,4 +1,4 @@
-# Opens the built app and photographs it.
+# Drives the built app through its main screens and photographs each one. Nothing is sent.
 param([Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][string]$Output)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -26,22 +26,94 @@ function Save-Screen($name) {
   Write-Host "Saved $name"
 }
 
-$process = Start-Process $App -PassThru
-try {
-  for ($i = 0; $i -lt 60 -and -not $process.MainWindowHandle; $i++) {
+$UIA = [Windows.Automation.AutomationElement]
+function Find($name, $pattern, $seconds = 15) {
+  $scope = [Windows.Automation.TreeScope]::Descendants
+  $condition = New-Object Windows.Automation.PropertyCondition $UIA::NameProperty, $name
+  for ($i = 0; $i -lt $seconds * 4; $i++) {
+    if ($process.HasExited) { throw "The app closed itself while looking for '$name'" }
+    foreach ($element in $script:root.FindAll($scope, $condition)) {
+      $found = $null
+      if ($element.TryGetCurrentPattern($pattern::Pattern, [ref]$found)) { return $found }
+    }
+    Start-Sleep -Milliseconds 250
+  }
+  throw "Could not find '$name'"
+}
+function Open-Screen($name) { (Find $name ([Windows.Automation.SelectionItemPattern])).Select(); Start-Sleep 1 }
+function Set-Field($name, $text) { (Find $name ([Windows.Automation.ValuePattern])).SetValue($text) }
+function Press($name) { (Find $name ([Windows.Automation.InvokePattern])).Invoke() }
+
+function Start-App($appearance) {
+  $settings = "$env:LOCALAPPDATA\Mailbench\settings.json"
+  New-Item -ItemType Directory -Force (Split-Path $settings) | Out-Null
+  "{`"Appearance`":$appearance,`"SaveHistory`":true}" | Set-Content -Encoding ascii $settings
+  $script:process = Start-Process $App -PassThru
+  for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Milliseconds 500; $process.Refresh()
     if ($process.HasExited) { throw "The app exited with code $($process.ExitCode)" }
+    if ($process.MainWindowHandle -and $process.MainWindowHandle -ne [IntPtr]::Zero) { break }
   }
   if (-not $process.MainWindowHandle) { throw 'No window appeared' }
   [void][Native]::SetForegroundWindow($process.MainWindowHandle)
+  $script:root = $UIA::FromHandle($process.MainWindowHandle)
   Start-Sleep 3
-  if ($process.HasExited) { throw 'The app closed itself' }
-  Save-Screen 'window'
+}
+function Stop-App { if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit() } }
+
+$App = (Resolve-Path $App).Path
+$engine = Join-Path (Split-Path $App) 'mailbench.exe'
+$env:MAILBENCH_CONFIG_DIR = Join-Path ([IO.Path]::GetTempPath()) "mailbench-ui-$PID"
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Display size unchanged: $_" }
+$server = Start-Process python -ArgumentList "$PSScriptRoot\smtp.py" -PassThru -WindowStyle Hidden
+try {
+  Start-Sleep 2
+  & $engine smtp test 127.0.0.1:2525 --tls-mode off --save --quiet
+  if ($LASTEXITCODE) { throw 'The sample SMTP session failed' }
+  $profile = Join-Path $env:TEMP 'lab.toml'
+  "name = `"lab`"`ndomain = `"example.com`"`n[smtp]`nhost = `"127.0.0.1`"`nport = 2525`nehlo = `"mailbench.local`"`ntls = `"off`"`ntimeout_secs = 10" | Set-Content -Encoding ascii $profile
+  & $engine profile import $profile --quiet
+  if ($LASTEXITCODE) { & $engine profile import $profile; throw 'The sample profile was rejected' }
+
+  Start-App 0
+  Save-Screen '0-empty'
+  Set-Field 'Domain' 'example.com'
+  Press 'Run'
+  [void](Find 'JSON' ([Windows.Automation.SelectionItemPattern]) 40)
+  Start-Sleep 1
+  Save-Screen '1-domain-check-dark'
+  Open-Screen 'Send Test Message'
+  Set-Field 'Server' 'mail.example.com:587'
+  Set-Field 'From' 'sender@example.com'
+  Set-Field 'To' 'recipient@example.com'
+  Save-Screen '3-send-dark'
+  Press 'Preview'
+  [void](Find 'JSON' ([Windows.Automation.SelectionItemPattern]))
+  Start-Sleep 1
+  Save-Screen '3-send-preview-dark'
+  Open-Screen 'DMARC'; Press 'Run'
+  [void](Find 'JSON' ([Windows.Automation.SelectionItemPattern]) 40)
+  Start-Sleep 1
+  Save-Screen '5-dmarc-dark'
+  Open-Screen 'Message Inspector'; Save-Screen '6-message-dark'
+  Open-Screen 'History'; Start-Sleep 2
+  Open-Screen '127.0.0.1:2525, 1 passed'
+  Save-Screen '4-history-dark'
+  Open-Screen 'Profiles'; Start-Sleep 1; Save-Screen '7-profiles-dark'
+  Open-Screen 'Settings'; Start-Sleep 3; Save-Screen '8-settings-dark'
+  Stop-App
+
+  Start-App 1
+  Set-Field 'Domain' 'example.com'
+  Press 'Run'
+  [void](Find 'JSON' ([Windows.Automation.SelectionItemPattern]) 40)
+  Start-Sleep 1
+  Save-Screen '2-domain-check-light'
 } catch {
+  if ($process -and -not $process.HasExited) { try { Save-Screen 'failure' } catch { } }
   Get-Content "$env:LOCALAPPDATA\Mailbench\errors.log" -ErrorAction SilentlyContinue | Write-Host
-  Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
-    Where-Object ProviderName -match 'NET Runtime|Application Error' | ForEach-Object { Write-Host $_.Message }
   throw
 } finally {
-  if (-not $process.HasExited) { $process.Kill() }
+  Stop-App
+  $server.Kill()
 }
