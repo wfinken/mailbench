@@ -17,7 +17,7 @@ public sealed partial class App : Application, IXamlMetadataProvider
     private static void Main()
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
-        Start(_ =>
+        Start(start =>
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
             _ = new App();
