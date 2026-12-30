@@ -5,12 +5,36 @@ on:
   pull_request:
 permissions:
   contents: read
+  pull-requests: read
+# A newer commit on a pull request cancels the older run. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
-  rust:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      systems: ${{ steps.plan.outputs.systems }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=""
+          if [ -n "$PR" ]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
+          fi
+          systems=$(scripts/ci-systems.sh <<< "$files")
+          echo "systems=$systems" | tee -a "$GITHUB_OUTPUT"
+  test:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, macos-15, windows-2025]
+        os: ${{ fromJSON(needs.plan.outputs.systems) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -45,22 +69,16 @@ jobs:
         with:
           name: mailbench-${{ matrix.os }}
           path: ${{ env.BINARY }}
-  macos:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift build --package-path macos
-      - run: swift test --package-path macos
-  package-macos:
-    # The app takes its appearance from the SDK it is built with, so package it on a current one.
-    needs: [rust, macos]
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: bash scripts/build-macos.sh
-      - run: ditto -c -k --sequesterRsrc --keepParent dist/Mailbench.app dist/Mailbench-macos.zip
+      # Mac machines are scarce, so one job tests and packages the app too. It needs macOS 26:
+      # the app takes its appearance from the SDK it is built with.
+      - if: runner.os == 'macOS'
+        run: swift test --package-path macos
+      - if: runner.os == 'macOS'
+        run: |
+          bash scripts/build-macos.sh
+          ditto -c -k --sequesterRsrc --keepParent dist/Mailbench.app dist/Mailbench-macos.zip
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
         with:
           name: Mailbench-macos-app
           path: dist/Mailbench-macos.zip
