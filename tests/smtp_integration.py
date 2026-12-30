@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as directory:
     data, _ = run(s, 'send', f'localhost:{s.port}', '--tls-mode', 'off', '--from', 'a@example.com', '--to', 'b@example.net', expected=1)
     assert not s.message
     s = Server(stall=True)
-    result = subprocess.run([binary, 'smtp', 'test', f'localhost:{s.port}', '--tls-mode', 'off', '--timeout', '1', '--json'], capture_output=True, text=True, timeout=5)
+    result = subprocess.run([binary, 'smtp', 'test', f'127.0.0.1:{s.port}', '--tls-mode', 'off', '--timeout', '1', '--json'], capture_output=True, text=True, timeout=5)
     assert result.returncode == 4, result.stdout
     assert json.loads(result.stdout)['findings'][0]['status'] == 'ERROR'
     s.done()

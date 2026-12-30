@@ -29,10 +29,15 @@ pub fn root() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
         return Ok(PathBuf::from(path).join("mailbench"));
     }
-    Ok(
-        PathBuf::from(std::env::var_os("HOME").context("HOME is unset; set MAILBENCH_CONFIG_DIR")?)
-            .join(".config/mailbench"),
-    )
+    // Windows keeps per-user settings in AppData and usually leaves HOME unset.
+    let (variable, folder) = if cfg!(windows) {
+        ("APPDATA", "Mailbench")
+    } else {
+        ("HOME", ".config/mailbench")
+    };
+    let base = std::env::var_os(variable)
+        .with_context(|| format!("{variable} is unset; set MAILBENCH_CONFIG_DIR"))?;
+    Ok(PathBuf::from(base).join(folder))
 }
 pub fn safe_name(name: &str) -> Result<()> {
     if name.is_empty()
