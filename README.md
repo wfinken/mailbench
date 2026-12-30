@@ -44,10 +44,8 @@ brew install wfinken/tap/mailtoolkit
 
 The Mac app needs macOS 14 or newer. The Linux files work on Ubuntu 22.04 and other systems with glibc 2.35 or newer.
 
-The apps aren’t signed by Apple or Microsoft, so your computer warns you the first time:
-
-- **Mac:** try to open the app, then go to System Settings > Privacy & Security and choose **Open Anyway**.
-- **Windows:** unzip the whole folder and open `Mailbench.exe`. If a warning appears, choose **More info**, then **Run anyway**.
+- **Mac:** from version 0.2.1, the app is signed and checked by Apple, so it opens normally. For 0.2.0, go to System Settings > Privacy & Security and choose **Open Anyway**.
+- **Windows:** unzip the whole folder and open `Mailbench.exe`. The app isn’t signed, so if a warning appears, choose **More info**, then **Run anyway**.
 
 ## Try it
 
@@ -209,7 +207,7 @@ Mailbench works and is tested, but it’s young. Next up:
 
 - Attachments and more sign-in methods when sending
 - Report redaction, and automatic clean-up of old results
-- Signed apps, so the first-launch warnings go away
+- A signed Windows app, so the first-launch warning goes away
 
 [Implementation status](docs/IMPLEMENTATION.md) has the full list, and [validation](docs/VALIDATION.md) says what has and hasn’t been tested.
 

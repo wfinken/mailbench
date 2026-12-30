@@ -25,7 +25,7 @@ bash scripts/build-macos.sh
 open dist/Mailbench.app
 ```
 
-The script signs the app for your own computer only. While developing, `swift run --package-path macos` also works once you choose the `mailbench` file in Settings.
+The script signs the app for your own computer only. Releases use [`sign-macos.sh`](../scripts/sign-macos.sh) to sign it for everyone. While developing, `swift run --package-path macos` also works once you choose the `mailbench` file in Settings.
 
 ## Windows app
 
@@ -80,14 +80,24 @@ Pushing a version tag publishes the command-line tool and both apps. [`release.y
 
 ```mermaid
 flowchart LR
-  tag[Push tag vX.Y.Z] --> build[Build and test<br/>macOS, Linux and Windows] --> brew[Trial install<br/>with Homebrew] --> release[GitHub release] --> tap[Update<br/>wfinken/homebrew-tap]
+  tag[Push tag vX.Y.Z] --> build[Build, test and<br/>sign the Mac app] --> brew[Trial install<br/>with Homebrew] --> release[GitHub release] --> tap[Update<br/>wfinken/homebrew-tap]
 ```
 
 1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
-2. Tag that commit on `main` with the same version and push the tag, for example `git tag v0.2.0 && git push origin v0.2.0`.
+2. Tag that commit on `main` with the same version and push the tag, for example `git tag v0.2.1 && git push origin v0.2.1`.
 
 The workflow stops before publishing if the tag and `Cargo.toml` disagree. If only the last step fails, re-run the failed job.
 
-It needs one repository secret, `HOMEBREW_TAP_DEPLOY_KEY`: the private half of an SSH deploy key with write access to `wfinken/homebrew-tap`. The formula there is generated, so change [`homebrew-formula.sh`](../scripts/homebrew-formula.sh) instead of editing it.
+It needs these repository secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `HOMEBREW_TAP_DEPLOY_KEY` | The private half of an SSH deploy key with write access to `wfinken/homebrew-tap` |
+| `APPLE_CERTIFICATE` | A Developer ID Application certificate and its private key: a `.p12` file in base64 |
+| `APPLE_CERTIFICATE_PASSWORD` | The password chosen when exporting that file |
+| `APPLE_API_KEY` | The contents of a `.p8` team key from App Store Connect, with the Developer role |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | The two IDs shown beside that key |
+
+A release stops if the certificate is missing, or if Apple doesn’t accept the app. The formula there is generated, so change [`homebrew-formula.sh`](../scripts/homebrew-formula.sh) instead of editing it.
 
 Pull requests that change the packaging build and trial-install the same files without publishing.

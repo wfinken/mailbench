@@ -11,6 +11,7 @@ on:
       - scripts/package-cli.sh
       - scripts/homebrew-formula.sh
       - scripts/build-macos.sh
+      - scripts/sign-macos.sh
       - scripts/build-windows.ps1
       - crates/*/Cargo.toml
       - windows/Mailbench/Mailbench.csproj
@@ -30,6 +31,7 @@ jobs:
       - if: github.event_name == 'push'
         env:
           TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
         run: |
           version=$(scripts/version.sh)
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -38,6 +40,10 @@ jobs:
           fi
           if [ -z "$TAP_KEY" ]; then
             echo "::error::The HOMEBREW_TAP_DEPLOY_KEY secret is missing"
+            exit 1
+          fi
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::error::The APPLE_CERTIFICATE secret is missing, so the Mac app can't be signed"
             exit 1
           fi
   build:
@@ -76,6 +82,20 @@ jobs:
         run: |
           swift test --package-path macos
           scripts/build-macos.sh
+      # Pull requests from forks can't read the secrets, so they build an unsigned app.
+      - if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            scripts/sign-macos.sh
+          else
+            echo "::warning::No signing certificate, so this Mac app is unsigned"
+          fi
           ditto -c -k --sequesterRsrc --keepParent dist/Mailbench.app "dist/release/Mailbench-app-$(scripts/version.sh)-macos-arm64.zip"
       - if: runner.os == 'Windows'
         uses: actions/setup-dotnet@v4
