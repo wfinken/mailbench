@@ -119,6 +119,11 @@ try {
   Start-Sleep 1
   Save-Screen '2-domain-check-light'
   Open-Screen 'Send Test Message'; Save-Screen '3-send-light'
+  $window = $root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+  $window.SetWindowVisualState('Maximized'); Start-Sleep 2
+  Open-Screen 'Settings'; Start-Sleep 2; Save-Screen '8-settings-wide-light'
+  Open-Screen 'Domain Check'; Save-Screen '2-domain-check-wide-light'
+  $window.SetWindowVisualState('Normal'); Start-Sleep 2
   Open-Screen 'Domain Check'
   $root.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize(700, 830)
   Start-Sleep 2

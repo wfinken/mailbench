@@ -210,7 +210,6 @@ internal sealed partial class SettingsPage : Grid, IScreen
                 Ui.Button("Use built-in", "\uE7A7", () => UseEngine(""))))),
             Ui.Panel("Components", components));
         content.Padding = new Thickness(24, 22, 24, 24);
-        content.MaxWidth = 900;
         Children.Add(new ScrollViewer { Content = content });
         Check();
     }

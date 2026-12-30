@@ -36,7 +36,6 @@ internal sealed partial class ToolPage : Grid, IScreen
     {
         (this.window, this.workspace, this.tool) = (window, workspace, tool);
         content.Padding = new Thickness(24, 22, 24, 24);
-        content.MaxWidth = 1100;
         content.Children.Add(Ui.Stack(2, Heading(tool.Title()), Ui.Text(tool.Explanation(), "Secondary")));
         content.Children.Add(target);
         content.Children.Add(options);
@@ -145,7 +144,7 @@ internal sealed partial class ToolPage : Grid, IScreen
             box.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { e.Handled = true; Start(); } };
             AutomationProperties.SetName(box, name);
             field = box;
-            box.Padding = new Thickness(36, 6, 6, 5);
+            box.Padding = new Thickness(36, 7, 6, 4);
             var icon = Ui.Icon("\uE774", 14);
             (icon.HorizontalAlignment, icon.VerticalAlignment, icon.Margin, icon.IsHitTestVisible) = (HorizontalAlignment.Left, VerticalAlignment.Center, new Thickness(12, 0, 0, 0), false);
             var framed = new Grid();

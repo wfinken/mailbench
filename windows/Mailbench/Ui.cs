@@ -169,7 +169,7 @@ internal static class Ui
         var box = new TextBox
         {
             Text = value, PlaceholderText = placeholder, Width = 330, IsSpellCheckEnabled = false,
-            FontFamily = new FontFamily("Consolas"), FontSize = 13,
+            FontFamily = new FontFamily("Consolas"), FontSize = 13, Padding = new Thickness(10, 7, 6, 4),
         };
         box.TextChanged += (_, _) => changed(box.Text);
         return box;
