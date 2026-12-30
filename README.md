@@ -92,13 +92,13 @@ Both interfaces use `MAILBENCH_CONFIG_DIR`, then `$XDG_CONFIG_HOME/mailbench`, t
 
 `--json` emits one schema-version-1 session object. Each finding contains test, target, status, summary, evidence, next steps, and duration. Unknown or unavailable facts are not synthesized. Raw third-party library debug details are evidence, not stable API fields. `--quiet`, `--verbose`, and `--no-color` are accepted; output currently contains no ANSI escapes.
 
-Exit codes: 0 no warning/failure/error; 1 failed assertion; 2 warning; 3 argument/configuration error; 4 network/system error. Skipped tests are not passes: always inspect findings when deciding readiness. No internal-error code 5 is emitted yet. Clap syntax errors are printed to stderr, including when `--json` was requested.
+Exit codes: 0 no warning/failure/error; 1 failed assertion; 2 warning; 3 argument/configuration error; 4 network/system error. A missing DNS record is a warning or failure, not a system error. Skipped tests are not passes: always inspect findings when deciding readiness. No internal-error code 5 is emitted yet. Clap syntax errors are printed to stderr, including when `--json` was requested.
 
 ## Architecture
 
 - `crates/mailbench-core`: typed result contract, DNS, authentication, SMTP/TLS, message parsing/building, Swaks, local storage.
 - `crates/mailbench-cli`: CLI orchestration and JSON interface.
-- `macos`: SwiftUI navigation, forms, result/evidence inspector, transcript filtering, process cancellation, Keychain integration.
+- `macos`: SwiftUI app: target bar, options, results with inspector, transcript and JSON views, history, profiles, Settings, menu commands, Keychain integration. `scripts/make-icon.swift` regenerates its icon.
 - `docs/PRD.md`: original supplied PRD, preserved verbatim.
 - `docs/IMPLEMENTATION.md`: scope, validation status, and outstanding requirements.
 

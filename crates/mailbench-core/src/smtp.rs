@@ -151,6 +151,17 @@ impl Connection {
                 );
                 details["signature_algorithm"] =
                     json!(cert.signature_algorithm.algorithm.to_id_string());
+                if let Ok(Some(san)) = cert.subject_alternative_name() {
+                    details["dns_names"] = san
+                        .value
+                        .general_names
+                        .iter()
+                        .filter_map(|n| match n {
+                            x509_parser::extensions::GeneralName::DNSName(name) => Some(*name),
+                            _ => None,
+                        })
+                        .collect();
+                }
                 details["certificate_der_base64"] = json!(STANDARD.encode(&der));
             }
         }
@@ -238,6 +249,7 @@ pub struct Submission<'a> {
 pub async fn run(o: &SmtpOptions, submission: Option<Submission<'_>>) -> Finding {
     let target = format!("{}:{}", o.host, o.port);
     let start = Instant::now();
+    let probe = submission.is_none();
     let secrets: Vec<String> = submission
         .as_ref()
         .and_then(|s| s.password.map(|p| (s.username.unwrap_or(""), p)))
@@ -352,7 +364,11 @@ pub async fn run(o: &SmtpOptions, submission: Option<Submission<'_>>) -> Finding
             } else {
                 Status::Pass
             },
-            "SMTP session completed; submission does not prove sink delivery".into(),
+            if probe {
+                "SMTP handshake completed; no message was sent".into()
+            } else {
+                "Message accepted by the server; acceptance does not prove final delivery".into()
+            },
             json!(ext),
         ),
         Ok(Err(e)) => (
