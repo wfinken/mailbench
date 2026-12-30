@@ -69,9 +69,10 @@ $server = Start-Process python -ArgumentList "$PSScriptRoot\smtp.py" -PassThru -
 try {
   Start-Sleep 2
   & $engine smtp test 127.0.0.1:2525 --tls-mode off --save --quiet
-  if ($LASTEXITCODE) { throw 'The sample SMTP session failed' }
+  # Exit code 2 is the expected warning about an unencrypted session.
+  if ($LASTEXITCODE -ne 2) { throw 'The sample SMTP session failed' }
   $profile = Join-Path $env:TEMP 'lab.toml'
-  "name = `"lab`"`ndomain = `"example.com`"`n[smtp]`nhost = `"127.0.0.1`"`nport = 2525`nehlo = `"mailbench.local`"`ntls = `"off`"`ntimeout_secs = 10" | Set-Content -Encoding ascii $profile
+  "name = `"lab`"`ndomain = `"example.com`"`n[smtp]`nhost = `"127.0.0.1`"`nport = 2525`nehlo = `"mailbench.local`"`ntls = `"off`"`nno_verify = false`ntimeout_secs = 10" | Set-Content -Encoding ascii $profile
   & $engine profile import $profile --quiet
   if ($LASTEXITCODE) { & $engine profile import $profile; throw 'The sample profile was rejected' }
 
@@ -97,7 +98,7 @@ try {
   Save-Screen '5-dmarc-dark'
   Open-Screen 'Message Inspector'; Save-Screen '6-message-dark'
   Open-Screen 'History'; Start-Sleep 2
-  Open-Screen '127.0.0.1:2525, 1 passed'
+  Open-Screen '127.0.0.1:2525, 1 warning'
   Save-Screen '4-history-dark'
   Press 'Delete'
   Start-Sleep 1
