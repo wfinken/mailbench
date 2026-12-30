@@ -58,7 +58,9 @@ internal static class Ui
     /// <summary>A titled card.</summary>
     public static Border Panel(string title, UIElement content, FrameworkElement? trailing = null)
     {
-        var heading = Columns(12, (-1, Text(title, "Strong")), (0, trailing ?? new Grid()));
+        var name = Text(title, "Strong");
+        name.VerticalAlignment = VerticalAlignment.Center;
+        var heading = Columns(12, (-1, name), (0, trailing ?? new Grid()));
         return Card(Stack(8, heading, content));
     }
 
@@ -167,7 +169,7 @@ internal static class Ui
         var box = new TextBox
         {
             Text = value, PlaceholderText = placeholder, Width = 330, IsSpellCheckEnabled = false,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13,
+            FontFamily = new FontFamily("Consolas"), FontSize = 13,
         };
         box.TextChanged += (_, _) => changed(box.Text);
         return box;

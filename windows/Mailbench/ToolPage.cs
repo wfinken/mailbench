@@ -24,7 +24,7 @@ internal sealed partial class ToolPage : Grid, IScreen
     private readonly ColumnDefinition detailColumn = new() { Width = new GridLength(0) };
     private readonly TextBlock command = Ui.Line("", "MonoSecondary");
     private readonly Button copy;
-    private Button? run, preview;
+    private readonly Button run = new(), preview;
     private Control? field;
     private string pane = "Results";
     private int selected;
@@ -45,6 +45,8 @@ internal sealed partial class ToolPage : Grid, IScreen
         detailScroller = new ScrollViewer { Padding = new Thickness(20, 22, 20, 22) };
         detailPane = new Border { Child = Ui.Columns(0, (1, new Border { Style = Ui.Style("Divider") }), (-1, detailScroller)) };
 
+        run.Click += (_, _) => { if (workspace.Running == tool) workspace.Cancel(); else Start(); };
+        preview = Ui.Button("Preview", "\uE890", async () => await workspace.Run(tool, dryRun: true));
         copy = new Button { Content = Ui.Icon("\uE8C8", 14), Style = Ui.Style("SubtleButtonStyle") };
         copy.Click += (_, _) => Ui.Copy(command.Text);
         AutomationProperties.SetName(copy, "Copy command");
@@ -143,15 +145,28 @@ internal sealed partial class ToolPage : Grid, IScreen
             box.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { e.Handled = true; Start(); } };
             AutomationProperties.SetName(box, name);
             field = box;
-            input = box;
+            box.Padding = new Thickness(36, 6, 6, 5);
+            var icon = Ui.Icon("\uE774", 14);
+            (icon.HorizontalAlignment, icon.VerticalAlignment, icon.Margin, icon.IsHitTestVisible) = (HorizontalAlignment.Left, VerticalAlignment.Center, new Thickness(12, 0, 0, 0), false);
+            var framed = new Grid();
+            framed.Children.Add(box);
+            framed.Children.Add(icon);
+            input = framed;
         }
-        var working = workspace.Running == tool;
-        run = working ? Ui.Button("Stop", "\uE71A", workspace.Cancel)
-            : tool == Tool.Send ? Ui.Button("Send", "\uE724", Start, accent: true)
-            : Ui.Button("Run", "\uE768", Start, accent: true);
-        preview = tool == Tool.Send && !working ? Ui.Button("Preview", "\uE890", async () => await workspace.Run(tool, dryRun: true)) : null;
-        target.Child = Ui.Columns(8, (-1, input), (0, preview ?? new Grid { Margin = new Thickness(-8, 0, 0, 0) } as FrameworkElement), (0, run));
+        (run.Parent as Grid)?.Children.Clear();
+        target.Child = tool == Tool.Send ? Ui.Columns(8, (-1, input), (0, preview), (0, run)) : Ui.Columns(8, (-1, input), (0, run));
         Changed();
+    }
+
+    /// <summary>One button starts and stops, so keyboard focus stays put when a run begins or ends.</summary>
+    private void ShowRunButton()
+    {
+        var working = workspace.Running == tool;
+        var (label, glyph) = working ? ("Stop", "\uE71A") : tool == Tool.Send ? ("Send", "\uE724") : ("Run", "\uE768");
+        run.Style = Ui.Style(working ? "DefaultButtonStyle" : "AccentButtonStyle");
+        run.Content = Ui.Across(8, Ui.Icon(glyph, 14), new TextBlock { Text = label });
+        run.IsEnabled = working || workspace.CanRun(tool);
+        AutomationProperties.SetName(run, label);
     }
 
     /// <summary>Updates what depends on the form's values.</summary>
@@ -160,8 +175,8 @@ internal sealed partial class ToolPage : Grid, IScreen
         var arguments = Inputs.Arguments(tool);
         command.Text = Engine.CommandLine(arguments ?? []);
         copy.IsEnabled = arguments is not null;
-        if (run is not null) run.IsEnabled = workspace.Running == tool || workspace.CanRun(tool);
-        if (preview is not null) preview.IsEnabled = workspace.CanRun(tool);
+        preview.IsEnabled = workspace.CanRun(tool);
+        ShowRunButton();
     }
 
     // MARK: Options
@@ -266,7 +281,7 @@ internal sealed partial class ToolPage : Grid, IScreen
 
     private void OnRunChanged()
     {
-        ShowTarget();
+        Changed();
         if (workspace.Running is not null) { if (workspace.Running == tool) ShowResults(); return; }
         selected = Session?.Focus ?? 0;
         if (pane == "Transcript" && Session?.Transcript.Length is null or 0) pane = "Results";

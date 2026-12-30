@@ -118,7 +118,7 @@ internal static class Results
 
     public static SelectorBar Tabs(string[] names, string selected, Action<string> changed)
     {
-        var bar = new SelectorBar { VerticalAlignment = VerticalAlignment.Center };
+        var bar = new SelectorBar { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-12, 0, -12, 0) };
         foreach (var name in names) bar.Items.Add(new SelectorBarItem { Text = name, IsSelected = name == selected });
         bar.SelectionChanged += (_, _) => { if (bar.SelectedItem is { } item) changed(item.Text); };
         return bar;
