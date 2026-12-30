@@ -35,8 +35,10 @@ try {
   if (-not $process.MainWindowHandle) { throw 'No window appeared' }
   [void][Native]::SetForegroundWindow($process.MainWindowHandle)
   Start-Sleep 3
+  if ($process.HasExited) { throw 'The app closed itself' }
   Save-Screen 'window'
 } catch {
+  Get-Content "$env:LOCALAPPDATA\Mailbench\errors.log" -ErrorAction SilentlyContinue | Write-Host
   Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
     Where-Object ProviderName -match 'NET Runtime|Application Error' | ForEach-Object { Write-Host $_.Message }
   throw
