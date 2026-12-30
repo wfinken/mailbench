@@ -11,7 +11,8 @@ cp target/release/mailbench "$app_dir/Contents/Resources/mailbench"
 vtool -set-build-version macos 14.0 "$(xcrun --sdk macosx --show-sdk-version)" -replace \
   -output "$app_dir/Contents/MacOS/Mailbench" macos/.build/release/Mailbench 2>/dev/null
 cp macos/Resources/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
-cat > "$app_dir/Contents/Info.plist" <<'PLIST'
+cp LICENSE "$app_dir/Contents/Resources/LICENSE"
+cat > "$app_dir/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -21,7 +22,7 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>$(scripts/version.sh)</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

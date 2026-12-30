@@ -1,1 +1,4 @@
 *.eml -text
+# Bash on Windows needs these with Unix line endings.
+*.sh text eol=lf
+Cargo.toml text eol=lf

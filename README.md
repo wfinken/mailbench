@@ -25,11 +25,28 @@ brew install wfinken/tap/mailtoolkit
 mailbench check example.com
 ```
 
-This installs the command-line tool, `mailbench`. `brew upgrade mailtoolkit` updates it. The same files are on the [releases page](https://github.com/wfinken/mailtoolkit/releases). The desktop apps aren't in Homebrew yet; get those below.
+This installs the command-line tool, `mailbench`. `brew upgrade mailtoolkit` updates it. The desktop apps aren't in Homebrew yet.
+
+Or download a file from the [releases page](https://github.com/wfinken/mailtoolkit/releases). From version 0.2.0, each release has:
+
+| For | App | Command-line tool |
+| --- | --- | --- |
+| Mac, Apple Silicon | `Mailbench-app-…-macos-arm64.zip` | `mailbench-…-macos-arm64.tar.gz` |
+| Mac, Intel | [Build it](#build) | `mailbench-…-macos-x64.tar.gz` |
+| Windows, Intel/AMD | `Mailbench-app-…-windows-x64.zip` | `mailbench-…-windows-x64.zip` |
+| Linux, Intel/AMD | – | `mailbench-…-linux-x64.tar.gz` |
+| Linux, ARM | – | `mailbench-…-linux-arm64.tar.gz` |
+
+The Linux files work on Ubuntu 22.04 and other distributions with glibc 2.35 or newer. The Mac app needs macOS 14 or newer.
+
+The apps aren't signed by Apple or Microsoft, so your computer will warn you the first time:
+
+- **Mac:** try to open the app, then go to System Settings > Privacy & Security and choose **Open Anyway**.
+- **Windows:** unzip the whole folder and open `Mailbench.exe`. If a warning appears, choose **More info**, then **Run anyway**.
 
 ## Development builds
 
-Download development builds from the artifacts section of the newest passing [CI run on `main`](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess):
+For changes that aren't in a release yet, download development builds from the artifacts section of the newest passing [CI run on `main`](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess):
 
 - `Mailbench-macos-app`: Apple Silicon app ZIP (macOS 14+).
 - `mailbench-macos-26`: standalone Apple Silicon CLI.
@@ -81,15 +98,15 @@ The app bundle contains the Rust engine. For development, `swift run --package-p
 
 ## Release
 
-Pushing a version tag publishes the CLI. [`release.yml`](.github/workflows/release.yml) does the rest:
+Pushing a version tag publishes the CLI and both apps. [`release.yml`](.github/workflows/release.yml) does the rest:
 
 ```mermaid
 flowchart LR
-  tag[Push tag vX.Y.Z] --> build[Build and test<br/>macOS and Linux] --> brew[Trial install<br/>with Homebrew] --> release[GitHub release] --> tap[Update<br/>wfinken/homebrew-tap]
+  tag[Push tag vX.Y.Z] --> build[Build and test<br/>macOS, Linux and Windows] --> brew[Trial install<br/>with Homebrew] --> release[GitHub release] --> tap[Update<br/>wfinken/homebrew-tap]
 ```
 
 1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
-2. Tag that commit on `main` with the same version and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+2. Tag that commit on `main` with the same version and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
 
 The workflow stops before publishing if the tag and `Cargo.toml` disagree. If only the last step fails, re-run the failed job.
 

@@ -7,16 +7,16 @@ dir=$(cd "$1" && pwd)
 version=$("$(dirname "$0")/version.sh")
 base=${2:-https://github.com/wfinken/mailtoolkit/releases/download/v$version}
 
-# Prints the url and sha256 lines for one Rust target.
+# Prints the url and sha256 lines for one system.
 source_for() {
-  local file="mailtoolkit-$version-$1.tar.gz" sum
+  local file="mailbench-$version-$1.tar.gz" sum
   sum=$(shasum -a 256 "$dir/$file" | cut -d' ' -f1)
   printf '      url "%s/%s"\n      sha256 "%s"' "$base" "$file" "$sum"
 }
-mac_arm=$(source_for aarch64-apple-darwin)
-mac_intel=$(source_for x86_64-apple-darwin)
-linux_arm=$(source_for aarch64-unknown-linux-gnu)
-linux_intel=$(source_for x86_64-unknown-linux-gnu)
+mac_arm=$(source_for macos-arm64)
+mac_intel=$(source_for macos-x64)
+linux_arm=$(source_for linux-arm64)
+linux_intel=$(source_for linux-x64)
 
 cat <<RUBY
 # typed: false
@@ -26,6 +26,7 @@ cat <<RUBY
 class Mailtoolkit < Formula
   desc "Email diagnostics for DNS, SPF, DKIM, DMARC, SMTP and TLS"
   homepage "https://github.com/wfinken/mailtoolkit"
+  version "$version"
   license "MIT"
 
   on_macos do
