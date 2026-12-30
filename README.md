@@ -2,14 +2,14 @@
 
 A local-first email infrastructure diagnostic workbench: Rust engine and CLI, with a native SwiftUI macOS interface. Mailbench is the PRD working name and executable; MailToolkit is the repository.
 
-**Status: tested initial MVP implementation; the full PRD roadmap is not complete.** [Builds and automated tests pass](docs/VALIDATION.md) on Ubuntu 22.04/24.04 and macOS 14. Consult [implementation status](docs/IMPLEMENTATION.md) for remaining requirements. There is no telemetry, cloud backend, or automatic report upload.
+**Status: tested initial MVP implementation; the full PRD roadmap is not complete.** [Builds and automated tests pass](docs/VALIDATION.md) on Ubuntu 22.04/24.04 and macOS 15. Consult [implementation status](docs/IMPLEMENTATION.md) for remaining requirements. There is no telemetry, cloud backend, or automatic report upload.
 
 ## Downloads
 
-Download development builds from the artifacts section of the [verified CI run](https://github.com/wfinken/mailtoolkit/actions/runs/34416816972):
+Download development builds from the artifacts section of the newest passing [CI run on `main`](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess):
 
 - `Mailbench-macos-app`: Apple Silicon app ZIP (macOS 14+).
-- `mailbench-macos-14`: standalone Apple Silicon CLI.
+- `mailbench-macos-15`: standalone Apple Silicon CLI.
 - `mailbench-ubuntu-22.04` and `mailbench-ubuntu-24.04`: x86_64 Linux CLIs.
 
 GitHub may require sign-in to download artifacts. CLI files extracted from Actions archives may need `chmod +x mailbench`. These are development artifacts; the app is locally signed, not Developer ID signed or notarized.
