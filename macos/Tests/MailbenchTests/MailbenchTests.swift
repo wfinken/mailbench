@@ -3,11 +3,12 @@ import XCTest
 
 final class MailbenchTests: XCTestCase {
     func testRequiredFieldsGateEachTool() {
-        for tool in Tool.allCases { XCTAssertNil(Inputs().arguments(for: tool), tool.title) }
+        // The test server only needs its port, which has a default.
+        for tool in Tool.allCases where tool != .listen { XCTAssertNil(Inputs().arguments(for: tool), tool.title) }
         var inputs = Inputs()
         inputs.domain = " example.com "
         XCTAssertEqual(inputs.arguments(for: .domain), ["check", "example.com"])
-        XCTAssertNil(inputs.arguments(for: .dkim))
+        XCTAssertEqual(inputs.arguments(for: .dkim), ["dkim", "discover", "example.com"])
         inputs.selector = "s1"
         XCTAssertEqual(inputs.arguments(for: .dkim), ["dkim", "check", "example.com", "--selector", "s1"])
         inputs.source = .message
@@ -32,6 +33,21 @@ final class MailbenchTests: XCTestCase {
         inputs.swaks = true
         XCTAssertFalse(inputs.usesPassword)
         XCTAssertFalse(inputs.arguments(for: .send)!.contains("--username"))
+    }
+    func testNewToolsBuildTheirCommands() {
+        var inputs = Inputs()
+        XCTAssertEqual(inputs.arguments(for: .listen), ["listen", "--bind", "2525", "--behavior", "accept", "--count", "1", "--for", "300"])
+        inputs.port = "70000"
+        XCTAssertNil(inputs.arguments(for: .listen))
+        inputs.domain = "example.com"; inputs.senders = "192.0.2.1, 192.0.2.2"; inputs.usesMX = false
+        XCTAssertEqual(inputs.arguments(for: .records), ["records", "example.com", "--ip", "192.0.2.1", "--ip", "192.0.2.2", "--policy", "none"])
+        inputs.file = URL(fileURLWithPath: "/tmp/a.eml")
+        XCTAssertNil(inputs.arguments(for: .compare))
+        inputs.after = URL(fileURLWithPath: "/tmp/b.eml")
+        XCTAssertEqual(inputs.arguments(for: .compare), ["message", "compare", "/tmp/a.eml", "/tmp/b.eml"])
+        inputs.checkKeys = false
+        XCTAssertEqual(inputs.arguments(for: .message), ["message", "analyze", "/tmp/a.eml", "--offline"])
+        XCTAssertEqual(Tool.shortcuts.count, 9)
     }
     func testDecodesAndSummarizesSessions() throws {
         let json = """

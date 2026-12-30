@@ -100,6 +100,16 @@ struct FindingDetail: View {
                     }
                 }
             }
+            if !rows.isEmpty {
+                Panel("Findings", symbol: "list.bullet", tint: .orange) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                            if index > 0 { Divider() }
+                            RecordRow(tag: row["tag"].text, value: row["value"].text, detail: row["detail"].text)
+                        }
+                    }
+                }
+            }
             if !tags.isEmpty { Panel("Policy", symbol: "shield", tint: .purple) { FactRows(rows: tags) } }
             if evidence["tls"] != .null { CertificatePanel(tls: evidence["tls"]) }
             if !capabilities.isEmpty {
@@ -127,6 +137,7 @@ struct FindingDetail: View {
         }
     }
 
+    private var rows: [JSONValue] { evidence["rows"].items }
     private var recordText: String {
         if !evidence["record"].text.isEmpty { return evidence["record"].text }
         return evidence["records"].items.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
@@ -162,7 +173,8 @@ struct FindingDetail: View {
             ("content_type", "Content type"), ("mime_parts", "MIME parts"), ("size_bytes", "Size"),
             ("dkim_alignment", "DKIM alignment"), ("spf_alignment", "SPF alignment"), ("trace_id", "Trace ID"),
         ]
-        return names.compactMap { key, title in
+        let named = evidence["facts"].items.map { (label: $0["label"].text, value: $0["value"].text) }
+        return named + names.compactMap { key, title in
             var value = evidence[key].text
             if value.isEmpty { return nil }
             if key == "key_bits" { value += " bits" }

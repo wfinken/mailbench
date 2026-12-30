@@ -22,8 +22,8 @@ struct WorkspaceCommands: Commands {
         SidebarCommands()
         CommandGroup(after: .newItem) {
             Button("Open Message…") {
-                workspace?.tool = .message
-                workspace?.choosingMessage = true
+                if let workspace, !workspace.inputs.usesFile(workspace.current) { workspace.tool = .message }
+                workspace?.choose(workspace?.current == .reports ? .report : .message)
             }
             .keyboardShortcut("o")
             .disabled(workspace == nil)
@@ -48,10 +48,9 @@ struct WorkspaceCommands: Commands {
             ForEach(Array(Tool.groups.enumerated()), id: \.offset) { index, group in
                 if index > 0 { Divider() }
                 ForEach(group.tools) { tool in
-                    let position = (Tool.groups.flatMap(\.tools).firstIndex(of: tool) ?? 0) + 1
-                    if position <= 9 {
+                    if let position = Tool.shortcuts.firstIndex(of: tool) {
                         Button(tool.title) { workspace?.tool = tool }
-                            .keyboardShortcut(KeyEquivalent(Character(String(position))))
+                            .keyboardShortcut(KeyEquivalent(Character(String(position + 1))))
                     } else {
                         Button(tool.title) { workspace?.tool = tool }
                     }
