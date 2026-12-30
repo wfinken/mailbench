@@ -62,7 +62,7 @@ function Start-App($appearance) {
 function Stop-App { if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit() } }
 
 $App = (Resolve-Path $App).Path
-$engine = Join-Path (Split-Path $App) 'mailbench.exe'
+$engine = Join-Path (Split-Path $App) 'engine\mailbench.exe'
 $env:MAILBENCH_CONFIG_DIR = Join-Path ([IO.Path]::GetTempPath()) "mailbench-ui-$PID"
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "Display size unchanged: $_" }
 $server = Start-Process python -ArgumentList "$PSScriptRoot\smtp.py" -PassThru -WindowStyle Hidden

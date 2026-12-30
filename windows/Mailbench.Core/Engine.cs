@@ -9,7 +9,7 @@ public sealed class EngineException(string message) : Exception(message);
 /// <summary>Runs the bundled mailbench command and decodes its JSON session.</summary>
 public static class Engine
 {
-    public static string BuiltIn => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mailbench.exe" : "mailbench");
+    public static string BuiltIn => Path.Combine(AppContext.BaseDirectory, "engine", OperatingSystem.IsWindows() ? "mailbench.exe" : "mailbench");
 
     /// <summary>The equivalent command, quoted for PowerShell.</summary>
     public static string CommandLine(string[] arguments) => string.Join(" ", arguments.Prepend("mailbench").Select(Quoted));
