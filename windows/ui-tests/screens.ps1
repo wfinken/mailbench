@@ -99,6 +99,14 @@ try {
   Open-Screen 'History'; Start-Sleep 2
   Open-Screen '127.0.0.1:2525, 1 passed'
   Save-Screen '4-history-dark'
+  Press 'Delete'
+  Start-Sleep 1
+  Save-Screen '4-history-delete-dark'
+  # The dialog's own Delete button is the last one with that name.
+  $buttons = $root.FindAll([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition $UIA::NameProperty, 'Delete'))
+  $buttons[$buttons.Count - 1].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  Start-Sleep 3
+  Save-Screen '4-history-after-delete-dark'
   Open-Screen 'Profiles'; Start-Sleep 1; Save-Screen '7-profiles-dark'
   Open-Screen 'Settings'; Start-Sleep 3; Save-Screen '8-settings-dark'
   Stop-App

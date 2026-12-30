@@ -12,13 +12,13 @@ public static class Engine
     public static string BuiltIn => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mailbench.exe" : "mailbench");
 
     /// <summary>The equivalent command, quoted for PowerShell.</summary>
-    public static string CommandLine(IEnumerable<string> arguments) => string.Join(" ", arguments.Prepend("mailbench").Select(Quoted));
+    public static string CommandLine(string[] arguments) => string.Join(" ", arguments.Prepend("mailbench").Select(Quoted));
     private static string Quoted(string argument) =>
         argument.Length > 0 && argument[0] != '@' && argument.All(c => char.IsAsciiLetterOrDigit(c) || "-_./\\:@=".Contains(c))
             ? argument : "'" + argument.Replace("'", "''") + "'";
 
     /// <summary>Canceling the token stops the process.</summary>
-    public static async Task<Session> Run(IEnumerable<string> arguments, string path, string? password = null, CancellationToken cancel = default)
+    public static async Task<Session> Run(string[] arguments, string path, string? password = null, CancellationToken cancel = default)
     {
         if (path.Length == 0) path = BuiltIn;
         if (!File.Exists(path)) throw new EngineException($"The mailbench engine wasn’t found at {path}. Choose it in Settings.");

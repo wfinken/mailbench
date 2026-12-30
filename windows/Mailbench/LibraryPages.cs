@@ -11,6 +11,7 @@ internal sealed partial class HistoryPage : Grid, IScreen
     private readonly ListView list = new() { SelectionMode = ListViewSelectionMode.Extended };
     private readonly AutoSuggestBox filter = new() { PlaceholderText = "Filter targets", QueryIcon = new SymbolIcon(Symbol.Find) };
     private readonly ScrollViewer detail = new() { Padding = new Thickness(24, 22, 24, 22) };
+    private readonly Grid layout;
     private Session[] sessions = [];
 
     public HistoryPage(MainWindow window, Workspace workspace)
@@ -18,6 +19,15 @@ internal sealed partial class HistoryPage : Grid, IScreen
         (this.window, this.workspace) = (window, workspace);
         AutomationProperties.SetName(list, "Saved tests");
         AutomationProperties.SetName(filter, "Filter targets");
+        var top = Ui.Stack(12, ToolPage.Heading("History"), filter);
+        top.Padding = new Thickness(20, 22, 16, 10);
+        var side = new Grid();
+        side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        side.RowDefinitions.Add(new RowDefinition());
+        SetRow(list, 1);
+        side.Children.Add(top);
+        side.Children.Add(list);
+        layout = Ui.Columns(0, (300, side), (1, new Border { Style = Ui.Style("Divider") }), (-1, detail));
         filter.TextChanged += (_, _) => Fill();
         list.SelectionChanged += (_, _) => ShowSelection();
         Loaded += async (_, _) => await Load();
@@ -30,7 +40,6 @@ internal sealed partial class HistoryPage : Grid, IScreen
         try { sessions = await workspace.History(); }
         catch (Exception e) { await window.Alert("History couldn’t be read", e.Message); }
         Children.Clear();
-        ColumnDefinitions.Clear();
         if (sessions.Length == 0)
         {
             var on = workspace.Settings.SaveHistory;
@@ -39,20 +48,7 @@ internal sealed partial class HistoryPage : Grid, IScreen
                 on ? [] : [Ui.Button("Turn on history", "\uE81C", async () => { workspace.Settings.SaveHistory = true; workspace.SaveSettings(); await Load(); }, accent: true)]));
             return;
         }
-        var top = Ui.Stack(12, ToolPage.Heading("History"), filter);
-        top.Padding = new Thickness(20, 22, 16, 10);
-        var side = new Grid();
-        side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        side.RowDefinitions.Add(new RowDefinition());
-        SetRow(list, 1);
-        (list.Parent as Grid)?.Children.Clear();
-        (filter.Parent as StackPanel)?.Children.Clear();
-        top = Ui.Stack(12, ToolPage.Heading("History"), filter);
-        top.Padding = new Thickness(20, 22, 16, 10);
-        side.Children.Add(top);
-        side.Children.Add(list);
-        (detail.Parent as Grid)?.Children.Clear();
-        Children.Add(Ui.Columns(0, (300, side), (1, new Border { Style = Ui.Style("Divider") }), (-1, detail)));
+        Children.Add(layout);
         Fill();
     }
     private void Fill()
@@ -111,12 +107,14 @@ internal sealed partial class ProfilesPage : Grid, IScreen
     private readonly Workspace workspace;
     private readonly StackPanel content = Ui.Stack(12);
     private readonly Border results = new();
+    private readonly ScrollViewer scroller;
     private Profile[] profiles = [];
 
     public ProfilesPage(MainWindow window, Workspace workspace)
     {
         (this.window, this.workspace) = (window, workspace);
         content.Padding = new Thickness(24, 22, 24, 24);
+        scroller = new ScrollViewer { Content = content };
         workspace.RunChanged += ShowResults;
         Unloaded += (_, _) => workspace.RunChanged -= ShowResults;
         Loaded += async (_, _) => await Load();
@@ -146,7 +144,7 @@ internal sealed partial class ProfilesPage : Grid, IScreen
         }
         content.Children.Add(results);
         ShowResults();
-        Children.Add(new ScrollViewer { Content = content });
+        Children.Add(scroller);
     }
     private void ShowResults()
     {
