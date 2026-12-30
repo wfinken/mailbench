@@ -1,6 +1,6 @@
 name: Release
-# A version tag publishes the CLI to GitHub Releases, then to Homebrew (wfinken/homebrew-tap).
-# Pull requests that touch the packaging build the same archives but publish nothing.
+# A version tag publishes the CLI and both apps to GitHub Releases, then the CLI to Homebrew
+# (wfinken/homebrew-tap). Pull requests that touch the packaging build the same files but publish nothing.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -10,7 +10,12 @@ on:
       - scripts/version.sh
       - scripts/package-cli.sh
       - scripts/homebrew-formula.sh
+      - scripts/build-macos.sh
+      - scripts/build-windows.ps1
       - crates/*/Cargo.toml
+      - windows/Mailbench/Mailbench.csproj
+      - .cargo/config.toml
+      - .gitattributes
 permissions:
   contents: read
 concurrency:
@@ -48,7 +53,14 @@ jobs:
           # One Mac job builds both; the Intel tests run through Rosetta.
           - os: macos-26
             targets: aarch64-apple-darwin x86_64-apple-darwin
+          - os: windows-2025
+            targets: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -59,10 +71,30 @@ jobs:
             rustup target add "$target"
             scripts/package-cli.sh "$target"
           done
+      # The app needs macOS 26 to look right: its appearance comes from the SDK it is built with.
+      - if: runner.os == 'macOS'
+        run: |
+          swift test --package-path macos
+          scripts/build-macos.sh
+          ditto -c -k --sequesterRsrc --keepParent dist/Mailbench.app "dist/release/Mailbench-app-$(scripts/version.sh)-macos-arm64.zip"
+      - if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/build-windows.ps1
+      - if: runner.os == 'Windows'
+        env:
+          MAILBENCH_ENGINE: ${{ github.workspace }}\target\release\mailbench.exe
+        run: |
+          dotnet test windows/Mailbench.Tests
+          (cd dist && python3 -m zipfile -c "release/Mailbench-app-$(../scripts/version.sh)-windows-x64.zip" Mailbench)
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.os }}
-          path: dist/release/*.tar.gz
+          path: dist/release/*
+          if-no-files-found: error
   # Installs from the built archives before anything is published.
   formula:
     needs: build
@@ -106,7 +138,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes --title "MailToolkit $GITHUB_REF_NAME"
   homebrew:
     needs: publish
