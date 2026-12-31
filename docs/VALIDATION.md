@@ -25,7 +25,7 @@ Checked on an Apple Silicon Mac. The full CI run on Linux, macOS and Windows has
 
 Source revision: `df15ac5ecd95603536b87e91285213be64bfc99e`.
 
-[GitHub Actions run](https://github.com/wfinken/mailtoolkit/actions/runs/34416816972).
+[GitHub Actions run](https://github.com/wfinken/mailbench/actions/runs/34416816972).
 
 ### Automated coverage
 

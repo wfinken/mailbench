@@ -159,7 +159,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "MailToolkit $GITHUB_REF_NAME"
+            --verify-tag --generate-notes --title "Mailbench $GITHUB_REF_NAME"
   homebrew:
     needs: publish
     runs-on: ubuntu-24.04
@@ -176,8 +176,8 @@ jobs:
       - name: Update the tap
         working-directory: tap
         run: |
-          if ! grep -q 'wfinken/mailtoolkit' README.md; then
-            echo '| [mailtoolkit](https://github.com/wfinken/mailtoolkit) | Email diagnostics for DNS, SPF, DKIM, DMARC, SMTP and TLS. |' >> README.md
+          if ! grep -q 'wfinken/mailbench' README.md; then
+            echo '| [mailtoolkit](https://github.com/wfinken/mailbench) | Email diagnostics for DNS, SPF, DKIM, DMARC, SMTP and TLS. |' >> README.md
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

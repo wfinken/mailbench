@@ -1,6 +1,6 @@
 # Development
 
-How to build, test and release Mailbench. The repository and the Homebrew formula are called `mailtoolkit`; the command and the apps are called Mailbench.
+How to build, test and release Mailbench. The Homebrew formula is called `mailtoolkit`; everything else is called Mailbench.
 
 ## Command-line tool
 
@@ -72,7 +72,7 @@ A finding can carry its own `title`, `facts` and `rows`. Both apps draw those fo
 
 ## Test builds
 
-Every passing [CI run](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) keeps its command-line tools and Mac app for a while, and each [Windows app run](https://github.com/wfinken/mailtoolkit/actions/workflows/windows-app.yml?query=is%3Asuccess) keeps the Windows app. You need to be signed in to GitHub to download them. Mac and Linux tools may need `chmod +x`.
+Every passing [CI run](https://github.com/wfinken/mailbench/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) keeps its command-line tools and Mac app for a while, and each [Windows app run](https://github.com/wfinken/mailbench/actions/workflows/windows-app.yml?query=is%3Asuccess) keeps the Windows app. You need to be signed in to GitHub to download them. Mac and Linux tools may need `chmod +x`.
 
 ## Release
 

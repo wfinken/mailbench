@@ -1,7 +1,7 @@
 # Mailbench
 
-[![Release](https://img.shields.io/github/v/release/wfinken/mailtoolkit)](https://github.com/wfinken/mailtoolkit/releases)
-[![CI](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wfinken/mailtoolkit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wfinken/mailbench)](https://github.com/wfinken/mailbench/releases)
+[![CI](https://github.com/wfinken/mailbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wfinken/mailbench/actions/workflows/ci.yml)
 ![Platforms: macOS, Windows, Linux](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 ![Built with Rust, Swift and C#](https://img.shields.io/badge/built%20with-Rust%20%7C%20Swift%20%7C%20C%23-orange)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -32,7 +32,7 @@ Use the Mac app, the Windows app or the `mailbench` command. There’s no accoun
 brew install wfinken/tap/mailtoolkit
 ```
 
-**Or download a file** from the [releases page](https://github.com/wfinken/mailtoolkit/releases). From version 0.2.0, each release has:
+**Or download a file** from the [releases page](https://github.com/wfinken/mailbench/releases). From version 0.2.0, each release has:
 
 | For | App | Command-line tool |
 | --- | --- | --- |
