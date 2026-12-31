@@ -59,7 +59,7 @@ struct WorkspaceCommands: Commands {
             .disabled(workspace == nil)
         }
         CommandGroup(replacing: .help) {
-            Link("Mailbench Help", destination: URL(string: "https://github.com/wfinken/mailtoolkit#readme")!)
+            Link("Mailbench Help", destination: URL(string: "https://github.com/wfinken/mailbench#readme")!)
         }
     }
 }
