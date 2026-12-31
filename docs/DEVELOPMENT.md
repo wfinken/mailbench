@@ -86,6 +86,8 @@ flowchart LR
 1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
 2. Tag that commit on `main` with the same version and push the tag, for example `git tag v0.2.1 && git push origin v0.2.1`.
 
+Each release also has copies of the apps named `Mailbench-mac.zip` and `Mailbench-windows.zip`. The download buttons on [williamfinken.com](https://williamfinken.com/builds/mailbench) use those names, so don’t rename them.
+
 The workflow stops before publishing if the tag and `Cargo.toml` disagree. If only the last step fails, re-run the failed job.
 
 It needs these repository secrets:

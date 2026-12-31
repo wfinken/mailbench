@@ -160,7 +160,10 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+        # Copies whose names never change, so a link to releases/latest/download/ always gets the newest app.
         run: |
+          cp dist/Mailbench-app-*-macos-arm64.zip dist/Mailbench-mac.zip
+          cp dist/Mailbench-app-*-windows-x64.zip dist/Mailbench-windows.zip
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes --title "Mailbench $GITHUB_REF_NAME"
   homebrew:
