@@ -98,6 +98,6 @@ It needs these repository secrets:
 | `APPLE_API_KEY` | The contents of a `.p8` team key from App Store Connect, with the Developer role |
 | `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | The two IDs shown beside that key |
 
-A release stops if the certificate is missing, or if Apple doesn’t accept the app. The formula there is generated, so change [`homebrew-formula.sh`](../scripts/homebrew-formula.sh) instead of editing it.
+Pull requests sign the Mac app but don’t send it to Apple, because Apple’s check can take hours. Only a release does that, and it stops if the certificate is missing or Apple doesn’t accept the app. The formula there is generated, so change [`homebrew-formula.sh`](../scripts/homebrew-formula.sh) instead of editing it.
 
 Pull requests that change the packaging build and trial-install the same files without publishing.

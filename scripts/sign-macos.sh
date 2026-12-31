@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 # Signs dist/Mailbench.app with a Developer ID certificate and has Apple check it (notarizing),
 # so it opens without a warning. Run scripts/build-macos.sh first.
+# With --sign-only it doesn't contact Apple's checking service, which can take hours to answer.
 # Needs these variables, which the release workflow fills from GitHub secrets:
 #   APPLE_CERTIFICATE           the Developer ID Application certificate and key: a .p12 file in base64
 #   APPLE_CERTIFICATE_PASSWORD  the password chosen when exporting the .p12
+# and, unless signing only:
 #   APPLE_API_KEY               the contents of the App Store Connect .p8 key
 #   APPLE_API_KEY_ID, APPLE_API_ISSUER_ID
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app="$PWD/dist/Mailbench.app"
-for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER_ID; do
+needed=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD)
+case ${1:-} in
+  '') notarize=yes; needed+=(APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER_ID) ;;
+  --sign-only) notarize=no ;;
+  *) echo "Usage: scripts/sign-macos.sh [--sign-only]" >&2; exit 2 ;;
+esac
+for name in "${needed[@]}"; do
   if [ -z "${!name:-}" ]; then echo "$name is missing" >&2; exit 1; fi
 done
 
@@ -47,6 +55,10 @@ for item in "$app/Contents/Resources/mailbench" "$app"; do
   codesign --force --options runtime --timestamp --keychain "$keychain" --sign "$identity" "$item"
 done
 codesign --verify --deep --strict "$app"
+if [ "$notarize" = no ]; then
+  echo "Signed $app (not notarized)"
+  exit 0
+fi
 
 printf '%s\n' "$APPLE_API_KEY" > "$work/key.p8"
 apple=(--key "$work/key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
