@@ -11,6 +11,7 @@ on:
       - scripts/package-cli.sh
       - scripts/homebrew-formula.sh
       - scripts/build-macos.sh
+      - scripts/sign-macos.sh
       - scripts/build-windows.ps1
       - crates/*/Cargo.toml
       - windows/Mailbench/Mailbench.csproj
@@ -30,6 +31,7 @@ jobs:
       - if: github.event_name == 'push'
         env:
           TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
         run: |
           version=$(scripts/version.sh)
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -38,6 +40,10 @@ jobs:
           fi
           if [ -z "$TAP_KEY" ]; then
             echo "::error::The HOMEBREW_TAP_DEPLOY_KEY secret is missing"
+            exit 1
+          fi
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::error::The APPLE_CERTIFICATE secret is missing, so the Mac app can't be signed"
             exit 1
           fi
   build:
@@ -76,6 +82,23 @@ jobs:
         run: |
           swift test --package-path macos
           scripts/build-macos.sh
+      # Only a release waits for Apple's check, which can take hours. Pull requests just sign the app,
+      # and those from forks can't read the secrets, so they build an unsigned one.
+      - if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            scripts/sign-macos.sh
+          elif [ -n "$APPLE_CERTIFICATE" ]; then
+            scripts/sign-macos.sh --sign-only
+          else
+            echo "::warning::No signing certificate, so this Mac app is unsigned"
+          fi
           ditto -c -k --sequesterRsrc --keepParent dist/Mailbench.app "dist/release/Mailbench-app-$(scripts/version.sh)-macos-arm64.zip"
       - if: runner.os == 'Windows'
         uses: actions/setup-dotnet@v4
@@ -139,7 +162,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --title "MailToolkit $GITHUB_REF_NAME"
+            --verify-tag --generate-notes --title "Mailbench $GITHUB_REF_NAME"
   homebrew:
     needs: publish
     runs-on: ubuntu-24.04
@@ -156,8 +179,8 @@ jobs:
       - name: Update the tap
         working-directory: tap
         run: |
-          if ! grep -q 'wfinken/mailtoolkit' README.md; then
-            echo '| [mailtoolkit](https://github.com/wfinken/mailtoolkit) | Email diagnostics for DNS, SPF, DKIM, DMARC, SMTP and TLS. |' >> README.md
+          if ! grep -q 'wfinken/mailbench' README.md; then
+            echo '| [mailtoolkit](https://github.com/wfinken/mailbench) | Email diagnostics for DNS, SPF, DKIM, DMARC, SMTP and TLS. |' >> README.md
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
